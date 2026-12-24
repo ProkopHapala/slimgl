@@ -53,20 +53,20 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 
 ## Milestone 3: 2D plots and fields
 
-- [ ] **Plot** with axes, ticks, legend, zoom, cursor values, log scale (`Plot2D.{h,cpp}`; replaces `egui_plot`)
-- [ ] **Colour ramps** in one place (`boc_plot/src/color.rs`; `rdbu`, `field_color` in the SurfMol viewers), and a colour bar
-- [ ] **Heatmap** from a float texture with the ramp in the shader, so that changing the range uploads nothing
-- [ ] **Contour lines** (`boc_plot/src/map.rs`, `DrawIso.h`)
-- [ ] **Pan and zoom canvas** for large 2D scenes (`boc_pipedream/src/canvas.rs`, `TiledView`, Kekule editor): zooming must not rebuild primitives
-- [ ] Filled polygons, Bezier curves, dashed 2D lines (needed by `boc_pipedream`)
-- [ ] Update part of a texture, for simulations that draw pixels (`boc_fluid2d`)
+- [ ] **Plot** (implemented: `Gui::plot`, `draw_in`, `log_axes`, `DrawList::legend`; `examples/plot.rs`) with axes, ticks, legend, zoom, cursor values, log scale (`Plot2D.{h,cpp}`; replaces `egui_plot`)
+- [ ] **Colour ramps** (implemented: `field::ramp`, `colorbar`) in one place (`boc_plot/src/color.rs`; `rdbu`, `field_color` in the SurfMol viewers), and a colour bar
+- [ ] **Heatmap** (implemented: `Field`, `Gui::set_field`) from a float texture with the ramp in the shader, so that changing the range uploads nothing
+- [ ] **Contour lines** (implemented in the shader of `Field`, no geometry) (`boc_plot/src/map.rs`, `DrawIso.h`)
+- [ ] **Pan and zoom canvas** (implemented: `Gui::space`; a plot is the same thing with axes) for large 2D scenes (`boc_pipedream/src/canvas.rs`, `TiledView`, Kekule editor): zooming must not rebuild primitives
+- [ ] (implemented: `polygon`, `bezier`, `dashed`) Filled polygons, Bezier curves, dashed 2D lines (needed by `boc_pipedream`)
+- [ ] (implemented: `Tex::update`) Update part of a texture, for simulations that draw pixels (`boc_fluid2d`)
 
 ## Milestone 4: 3D parts
 
 - [ ] **Gizmo**: move, rotate, scale (`EditorGizmo.h`)
 - [ ] **Rectangle selection** and highlighted selection as an outline or shell
 - [ ] **Isosurface** by marching cubes (`MarchingCubes.h`, `DrawIso.h`)
-- [ ] **Textured surface / height field**: surface potential (`molrender/src/surface_renderer.rs`), terrain (`boc_app/src/adapter/geo/terrain.rs`, `TerrainOGL3.h`)
+- [ ] **Textured surface / height field** (implemented: `Field::draw3`): surface potential (`molrender/src/surface_renderer.rs`), terrain (`boc_app/src/adapter/geo/terrain.rs`, `TerrainOGL3.h`)
 - [ ] **Indexed and instanced meshes**: one ship or tree drawn many times (`GLInstances.h`, `GLInstancedMesh.h`)
 - [ ] Capsules, cones, rings (`sc_visual/src/{solids,gizmos}.rs`), and the per-vertex ring markers
 - [ ] Trajectories with fading, and one polyline per atom from a history texture

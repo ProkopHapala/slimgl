@@ -11,7 +11,7 @@ timestamp: 2026-12-24
 A small Rust library for scientific 3D graphics **and** GUI. It needs system SDL2 and OpenGL 3.3, and no other Rust crates. The example programs are about 0.65 MB and build in seconds.
 
 - **3D:** ray-traced spheres, sticks and arrows with exact depth, labels, lines, meshes, additive particles. Positions live in one texture, so moving 100,000 atoms is a single upload.
-- **GUI:** floating and docked windows, groups, sliders, numbers, text, check boxes, drop-downs, lists, virtual tables of any length, free canvases.
+- **GUI:** floating and docked windows, groups, sliders, numbers, text, check boxes, drop-downs, lists, virtual tables of any length, free canvases, plots and zoomable drawings.
 - **Explicit caching:** every GUI node is `Inherit`, `Geom`, `Image` or `Live`. You decide what is kept as an image.
 - **Crisp text** from about 8 px width up, from one 48 KB distance-field font (ASCII only).
 - **Optional compute shaders** when the driver has OpenGL 4.3.
@@ -62,6 +62,7 @@ Debian/Ubuntu: `sudo apt install libsdl2-dev`
 | `hello` | the program above |
 | `gui` | all widgets, a 100,000-row table, a plot kept as an image; F12 shows what is cached |
 | `molecules` | `.xyz` viewer: styles, labels, atom table, picking, distances, dragging atoms |
+| `plot` | curves, log axes, heatmap with contours, the same field as a surface, a diagram to edit |
 | `truss` | girder dynamics coloured by strain; pull it with the mouse |
 | `particles` | 200,000 particles moved by a compute shader (or `--cpu`) |
 | `bench` | cost of large moving scenes, runs hidden |

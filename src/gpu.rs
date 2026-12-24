@@ -15,7 +15,7 @@ gl! { Fns;
     glGetString(n:u32) -> *const c_char; glGetIntegerv(n:u32,v:*mut i32); glGetError() -> u32; glEnable(c:u32); glDisable(c:u32); glBlendFuncSeparate(a:u32,b:u32,c:u32,d:u32); glDepthMask(b:u8); glCullFace(m:u32); glViewport(x:i32,y:i32,w:i32,h:i32); glClearColor(r:f32,g:f32,b:f32,a:f32); glClear(m:u32); glFinish();
     glCreateShader(t:u32) -> u32; glDeleteShader(s:u32); glShaderSource(s:u32,n:i32,p:*const *const c_char,l:*const i32); glCompileShader(s:u32); glGetShaderiv(s:u32,p:u32,v:*mut i32); glGetShaderInfoLog(s:u32,n:i32,l:*mut i32,b:*mut u8);
     glCreateProgram() -> u32; glDeleteProgram(p:u32); glAttachShader(p:u32,s:u32); glLinkProgram(p:u32); glGetProgramiv(p:u32,q:u32,v:*mut i32); glGetProgramInfoLog(s:u32,n:i32,l:*mut i32,b:*mut u8); glUseProgram(p:u32); glGetUniformLocation(p:u32,n:*const c_char) -> i32;
-    glUniform1i(l:i32,v:i32); glUniform1f(l:i32,v:f32); glUniform3f(l:i32,a:f32,b:f32,c:f32); glUniform4f(l:i32,a:f32,b:f32,c:f32,d:f32); glUniformMatrix4fv(l:i32,n:i32,t:u8,v:*const f32);
+    glUniform1i(l:i32,v:i32); glUniform2i(l:i32,a:i32,b:i32); glUniform1f(l:i32,v:f32); glUniform3f(l:i32,a:f32,b:f32,c:f32); glUniform4f(l:i32,a:f32,b:f32,c:f32,d:f32); glUniformMatrix4fv(l:i32,n:i32,t:u8,v:*const f32);
     glGenBuffers(n:i32,b:*mut u32); glDeleteBuffers(n:i32,b:*const u32); glBindBuffer(t:u32,b:u32); glBufferData(t:u32,s:isize,d:*const c_void,u:u32); glBufferSubData(t:u32,o:isize,s:isize,d:*const c_void);
     glGenVertexArrays(n:i32,v:*mut u32); glDeleteVertexArrays(n:i32,v:*const u32); glBindVertexArray(v:u32); glEnableVertexAttribArray(i:u32); glVertexAttribPointer(i:u32,n:i32,t:u32,z:u8,s:i32,o:*const c_void); glVertexAttribIPointer(i:u32,n:i32,t:u32,s:i32,o:*const c_void); glVertexAttribDivisor(i:u32,d:u32);
     glDrawArraysInstanced(m:u32,f:i32,n:i32,k:i32); glDrawArrays(m:u32,f:i32,n:i32); glDrawElements(m:u32,n:i32,t:u32,o:*const c_void);
@@ -87,6 +87,7 @@ impl Shader {
     // A uniform the compiler optimized away has location -1, which GL ignores by definition.
     fn at(&self, n: &'static str) -> i32 { let mut l = self.loc.borrow_mut(); if let Some(x) = l.iter().find(|x| x.0 == n) { return x.1; } let c = CString::new(n).unwrap(); let i = unsafe { self.gl.glGetUniformLocation(self.id, c.as_ptr()) }; l.push((n, i)); i }
     pub fn i(&self, n: &'static str, v: i32) -> &Self { unsafe { self.gl.glUniform1i(self.at(n), v) }; self }
+    pub fn i2(&self, n: &'static str, v: [i32; 2]) -> &Self { unsafe { self.gl.glUniform2i(self.at(n), v[0], v[1]) }; self }
     pub fn f(&self, n: &'static str, v: f32) -> &Self { unsafe { self.gl.glUniform1f(self.at(n), v) }; self }
     pub fn v3(&self, n: &'static str, v: [f32; 3]) -> &Self { unsafe { self.gl.glUniform3f(self.at(n), v[0], v[1], v[2]) }; self }
     pub fn v4(&self, n: &'static str, v: [f32; 4]) -> &Self { unsafe { self.gl.glUniform4f(self.at(n), v[0], v[1], v[2], v[3]) }; self }
@@ -128,7 +129,7 @@ pub struct Empty(VBuf);
 impl Empty { pub fn new(gl: &Rc<Gl>) -> Empty { Empty(VBuf::new(gl, &[], true)) } pub fn strips(&self, nv: i32, n: usize) { if n > 0 { self.0.bind(); unsafe { self.0.gl.glDrawArraysInstanced(5, 0, nv, n as i32) } } } }
 
 type Fmt = (i32, u32, u32, bool); // internal format, format, type, linear filter
-pub const RGBA8: Fmt = (0x8058, 0x1908, 0x1401, false); pub const R8: Fmt = (0x8229, 0x1903, 0x1401, true); pub const RGBA32F: Fmt = (0x8814, 0x1908, 0x1406, false); pub const DEPTH: Fmt = (0x8CAC, 0x1902, 0x1406, false);
+pub const RGBA8: Fmt = (0x8058, 0x1908, 0x1401, false); pub const R8: Fmt = (0x8229, 0x1903, 0x1401, true); pub const RGBA8L: Fmt = (0x8058, 0x1908, 0x1401, true); pub const R32F: Fmt = (0x822E, 0x1903, 0x1406, false); pub const RGBA32F: Fmt = (0x8814, 0x1908, 0x1406, false); pub const DEPTH: Fmt = (0x8CAC, 0x1902, 0x1406, false);
 
 /// 2D texture.
 pub struct Tex { gl: Rc<Gl>, pub id: u32, pub w: i32, pub h: i32, fmt: Fmt }
@@ -140,7 +141,10 @@ impl Tex {
         for (p, v) in [(0x2801, f), (0x2800, f), (0x2802, 0x812F), (0x2803, 0x812F)] { gl.glTexParameteri(0x0DE1, p, v); }
         gl.check("texture allocation"); Tex { gl: gl.clone(), id, w, h, fmt }
     } }
-    fn texel(f: Fmt) -> usize { match f.1 { 0x1908 if f.2 == 0x1406 => 16, 0x1903 => 1, _ => 4 } }
+    /// Replace a rectangle of texels, rows in order. For simulations that draw pixels, and for parts of a large map.
+    #[track_caller] pub fn update<T: Pod>(&self, x: i32, y: i32, w: i32, h: i32, d: &[T]) { assert!(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= self.w && y + h <= self.h, "texture update {x},{y} {w}x{h} outside of {}x{}", self.w, self.h); let need = w as usize * h as usize * Self::texel(self.fmt); assert_eq!(std::mem::size_of_val(d), need, "texture update {w}x{h}: got {} bytes, need {need}", std::mem::size_of_val(d));
+        self.bind(0); unsafe { self.gl.glPixelStorei(0x0CF5, 1); self.gl.glTexSubImage2D(0x0DE1, 0, x, y, w, h, self.fmt.1, self.fmt.2, d.as_ptr() as _); } }
+    fn texel(f: Fmt) -> usize { match f.1 { 0x1908 if f.2 == 0x1406 => 16, 0x1903 if f.2 == 0x1401 => 1, _ => 4 } }
     pub fn bind(&self, unit: u32) { unsafe { self.gl.glActiveTexture(0x84C0 + unit); self.gl.glBindTexture(0x0DE1, self.id); } }
 }
 impl Drop for Tex { fn drop(&mut self) { unsafe { self.gl.glDeleteTextures(1, &self.id) } } }

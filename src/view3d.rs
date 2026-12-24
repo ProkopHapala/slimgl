@@ -61,11 +61,11 @@ impl Camera {
         Event::Wheel { dy, .. } => { self.zoom = (self.zoom * 0.9f32.powf(dy)).clamp(self.radius * 1e-4, self.radius * 1e3); true }
         Event::KeyDown { key, .. } if key == b'p' as i32 => { self.persp = !self.persp; true }
         _ => false } }
-    fn set(&self, gl: &Gl, s: &Shader) { gl.viewport([self.x, self.y, self.w, self.h].map(|x| x as i32)); s.bind().m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
+    pub(crate) fn set(&self, gl: &Gl, s: &Shader) { gl.viewport([self.x, self.y, self.w, self.h].map(|x| x as i32)); s.bind().m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
 }
 #[allow(unused)] use sys::RIGHT;
 
-const COM: &str = "
+pub(crate) const COM: &str = "
 uniform mat4 VP; uniform vec3 Eye,Fwd,Rt,Up; uniform vec4 Vp;
 vec3 dirTo(vec3 p){ return Vp.z>.5?normalize(p-Eye):Fwd; }
 float shade(vec3 n){ vec3 v=vec3(dot(n,Rt),dot(n,Up),-dot(n,Fwd)); return .35+.65*max(dot(v,vec3(.30,.50,.81)),0.); }
@@ -179,7 +179,7 @@ impl GraphView {
         if self.lab.n > 0 { g.state(true, false, Blend::Alpha, false); bind(&self.label); self.label.f("Rs", self.point_scale).v4("Lb", [self.label_size, self.label_px as i32 as f32, self.label_offset[0], self.label_offset[1]]).v4("Lc", unpack(self.label_color)); self.lab.strips(4); }
     }
 }
-fn unpack(c: u32) -> [f32; 4] { [16, 8, 0, 24].map(|s| (c >> s & 255) as f32 / 255.) }
+pub(crate) fn unpack(c: u32) -> [f32; 4] { [16, 8, 0, 24].map(|s| (c >> s & 255) as f32 / 255.) }
 
 #[repr(C)] #[derive(Clone, Copy)] struct Seg { a: V3, b: V3, w: f32, c: u32 }
 unsafe impl Pod for Seg {}

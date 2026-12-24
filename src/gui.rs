@@ -2,7 +2,7 @@
 //!
 //! Every node has an explicit [`Cache`] setting. A node that is not `Inherit` is a *unit*: it owns one buffer of primitives, and for
 //! `Image` also a texture. Changing a widget rebuilds only its unit; moving or scrolling a unit rebuilds nothing.
-use crate::{draw::*, gpu::*, sys::{self, key, Event}};
+use crate::{draw::*, field::Field, gpu::*, sys::{self, key, Event}};
 use std::{fmt::Write, rc::Rc};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)] pub struct Id(u32);
@@ -22,7 +22,10 @@ pub enum Cache {
 
 /// Something the user did. Programmatic changes (`set_value`, ..) do not produce events.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Ev { Click(Id), Value(Id, f64), Check(Id, bool), Text(Id, String), /** row or option clicked; in a `multi` list ask `is_selected` for the new state */ Select(Id, usize), /** table cell typed in */ Cell { id: Id, row: usize, col: usize, text: String }, /** a canvas was created or changed size: call `paint` again */ Paint(Id) }
+pub enum Ev { Click(Id), Value(Id, f64), Check(Id, bool), Text(Id, String), /** row or option clicked; in a `multi` list ask `is_selected` for the new state */ Select(Id, usize), /** table cell typed in */ Cell { id: Id, row: usize, col: usize, text: String }, /** a canvas was created or changed size: call `paint` again */ Paint(Id),
+    /// Left button in a canvas, in its own coordinates (or pixels from its corner). The motion is reported until the button is released, also outside.
+    Point { id: Id, at: [f64; 2], what: Press } }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum Press { Down, Move, Up }
 
 // One `Item` is a label, button, slider, number, checkbox or text box, depending on flags. Like GUIPanel in our C++ GUI.h.
 pub const BUTTON: u32 = 1; pub const SLIDER: u32 = 2; pub const DRAG: u32 = 4; pub const TEXT: u32 = 8; pub const CHECK: u32 = 16; pub const INT: u32 = 32; pub const READONLY: u32 = 64; pub const SEP: u32 = 128;
@@ -40,18 +43,20 @@ enum Kind {
     List { items: Vec<String>, sel: Vec<bool>, multi: bool, rows: usize, top: usize },
     Table { cols: Vec<Column>, cells: Vec<String>, rows: usize, top: usize, n: usize, sel: Option<usize> },
     Tabs { names: Vec<String>, sel: usize }, // one child group per tab, only the selected one is visible
-    Canvas { h: i32, list: DrawList },
+    Canvas { h: i32, list: DrawList, world: Option<Box<World>> },
     Picture(Rc<Target>),
 }
+/// Canvas with its own coordinates: data stay on the GPU, moving and zooming change only uniforms and the axis labels.
+struct World { /** left, bottom, right, top; may run backwards */ view: [f64; 4], home: [f64; 4], /** same scale in x and y */ equal: bool, axes: bool, /** axis shows powers of ten */ log: [bool; 2], data: Batch, top: Batch, field: Option<(Rc<Field>, [f64; 4])> }
 struct Unit { batch: Batch, img: Option<Target>, /** primitives are out of date */ dirty: bool, /** pixels are out of date */ stale: bool, flash: u8 }
 struct Node { kind: Kind, parent: Option<u32>, kids: Vec<u32>, r: [i32; 4], cache: Cache, visible: bool, unit: Option<Unit>, tip: String } // r = x,y relative to the parent, w,h
 
-#[derive(Clone, Copy, PartialEq, Debug)] enum Grab { None, Move(u32, f32, f32), /** title of a docked window held, not yet pulled out */ Pull(u32, f32, f32), /** edge of docks[i] */ Edge(usize), Slide(u32), Num(u32, f32, f64), Press(u32), Bar(u32), Select }
+#[derive(Clone, Copy, PartialEq, Debug)] enum Grab { None, Move(u32, f32, f32), /** title of a docked window held, not yet pulled out */ Pull(u32, f32, f32), /** edge of docks[i] */ Edge(usize), /** canvas view moved from this mouse position */ Pan(u32, f32, f32), /** left button held in a canvas */ Point(u32), Slide(u32), Num(u32, f32, f64), Press(u32), Bar(u32), Select }
 struct Edit { n: u32, cell: Option<(usize, usize)>, buf: String, cur: usize, anchor: usize, /** first visible character */ off: usize, bad: bool }
 
 /// Side of the screen a window is docked to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum Side { Left, Right, Top, Bottom }
-struct Dock { n: u32, side: Side, /** wanted width or height; a small screen may give less */ size: i32, on: bool, /** x, y, w when floating */ float: [i32; 3] }
+struct Dock { n: u32, fill: i32, side: Side, /** wanted width or height; a small screen may give less */ size: i32, on: bool, /** x, y, w when floating */ float: [i32; 3] }
 
 /// Work done by the last `draw`, for judging cache settings from evidence.
 #[derive(Clone, Copy, Default, Debug, PartialEq)] pub struct Stats { /** units whose primitives were rebuilt */ pub rebuilt: u32, /** images rendered again */ pub images: u32, pub draws: u32, pub prims: u32 }
@@ -63,12 +68,12 @@ impl Default for Theme { fn default() -> Self { Theme { bg: 0xFF30343A, title: 0
 /// Row height, character width, padding (px).
 const ROW: i32 = 18; const C: i32 = CH as i32; const PAD: i32 = 3; const LINE: i32 = 16; const BAR: i32 = 8; const DOCK_MIN: i32 = 60;
 
-pub struct Gui { gl: Rc<Gl>, pub d2: Draw2, nodes: Vec<Node>, roots: Vec<u32>, events: Vec<Ev>, relayout: bool, redraw: bool, grab: Grab, hover: Option<u32>, popup: Option<(u32, Option<usize>)>, edit: Option<Edit>, mouse: [f32; 2], /** pixels */ screen: [i32; 2], /** the same in layout units, rounded up */ size: [i32; 2], scale: f32, mods: u16, docks: Vec<Dock>, free: [i32; 4], edge: Option<usize>, tip: Option<u32>, scratch: DrawList, over: DrawList, pub stats: Stats, pub theme: Theme,
+pub struct Gui { gl: Rc<Gl>, pub d2: Draw2, nodes: Vec<Node>, roots: Vec<u32>, events: Vec<Ev>, relayout: bool, redraw: bool, grab: Grab, hover: Option<u32>, popup: Option<(u32, Option<usize>)>, edit: Option<Edit>, mouse: [f32; 2], /** pixels */ screen: [i32; 2], /** the same in layout units, rounded up */ size: [i32; 2], scale: f32, mods: u16, docks: Vec<Dock>, free: [i32; 4], edge: Option<usize>, /** height of canvases with h = 0 in the window being laid out */ fill: i32, tip: Option<u32>, scratch: DrawList, over: DrawList, pub stats: Stats, pub theme: Theme,
     /// Outline units by cache mode (green Geom, blue Image, red Live; yellow = just rebuilt) and show counters.
     pub debug: bool }
 
 impl Gui {
-    pub fn new(gl: &Rc<Gl>) -> Gui { let (_, w, h) = gl.current_fbo(); Gui { gl: gl.clone(), d2: Draw2::new(gl), nodes: vec![], roots: vec![], events: vec![], relayout: false, redraw: true, grab: Grab::None, hover: None, popup: None, edit: None, mouse: [-1.; 2], screen: [w, h], size: [w, h], scale: 1., mods: 0, docks: vec![], free: [0, 0, w, h], edge: None, tip: None, scratch: DrawList::new(), over: DrawList::new(), stats: Stats::default(), theme: Theme::default(), debug: false } }
+    pub fn new(gl: &Rc<Gl>) -> Gui { let (_, w, h) = gl.current_fbo(); Gui { gl: gl.clone(), d2: Draw2::new(gl), nodes: vec![], roots: vec![], events: vec![], relayout: false, redraw: true, grab: Grab::None, hover: None, popup: None, edit: None, mouse: [-1.; 2], screen: [w, h], size: [w, h], scale: 1., mods: 0, docks: vec![], free: [0, 0, w, h], edge: None, fill: 200, tip: None, scratch: DrawList::new(), over: DrawList::new(), stats: Stats::default(), theme: Theme::default(), debug: false } }
     /// Size of everything in the GUI, for high-DPI screens: 1.5 makes a row 27 px high. Sizes and positions given to the GUI, and those a canvas
     /// is painted with, are in units of `scale` pixels. The mouse, `rect` and `free_rect` are in real pixels.
     #[track_caller] pub fn set_scale(&mut self, s: f32) { assert!((0.5..=4.).contains(&s), "gui: scale {s} is not in 0.5..4"); if s == self.scale { return; } self.scale = s; self.fit_screen(); self.relayout = true; for n in &mut self.nodes { if let Some(u) = &mut n.unit { u.dirty = true; u.stale = true; } } }
@@ -109,7 +114,7 @@ impl Gui {
         let s = self.nodes.len() as u32; let kids = std::mem::replace(&mut self.nodes[n as usize].kids, vec![s]); for &k in &kids { self.nodes[k as usize].parent = Some(s + 1); } // the content moves into a scroll area
         let new = |kind, parent, kids, cache| Node { kind, parent: Some(parent), kids, r: [0; 4], cache, visible: true, unit: None, tip: String::new() };
         self.nodes.push(new(Kind::Scroll { h: ROW, fit: true }, n, vec![s + 1], Cache::Inherit)); self.nodes.push(new(Kind::Group { title: String::new(), row: false, open: true }, s, kids, Cache::Geom));
-        let r = self.nodes[n as usize].r; self.docks.push(Dock { n, side, size, on: false, float: [r[0], r[1], r[2]] }); self.set_docked(id, true);
+        let r = self.nodes[n as usize].r; self.docks.push(Dock { n, fill: 200, side, size, on: false, float: [r[0], r[1], r[2]] }); self.set_docked(id, true);
     }
     fn dock_of(&self, n: u32) -> Option<usize> { self.docks.iter().position(|d| d.n == n) }
     /// Put a window that was docked before back to its side, or let it float.
@@ -145,7 +150,24 @@ impl Gui {
     /// Table with columns (name, width in characters, editable). Fill it with [`Gui::fill_table`].
     pub fn table(&mut self, p: Id, cols: &[(&str, usize, bool)], rows: usize) -> Id { self.push(Some(p), Kind::Table { cols: cols.iter().map(|c| Column { name: c.0.into(), chars: c.1, edit: c.2 }).collect(), cells: vec![String::new(); cols.len() * rows], rows, top: 0, n: 0, sel: None }, Cache::Inherit) }
     /// Free drawing area (plots, 2D editors). Fill it with [`Gui::paint`].
-    pub fn canvas(&mut self, p: Id, h: i32) -> Id { self.push(Some(p), Kind::Canvas { h, list: DrawList::new() }, Cache::Geom) }
+    pub fn canvas(&mut self, p: Id, h: i32) -> Id { self.push(Some(p), Kind::Canvas { h, list: DrawList::new(), world: None }, Cache::Geom) }
+    /// Canvas for a drawing in its own coordinates: diagrams, maps, 2D editors. `view` = left, bottom, right, top (bottom > top if y points down). Record the
+    /// drawing with [`Gui::draw_in`]. The right or middle button moves it, the wheel zooms at the mouse, a double click goes back to `view`. `h` = 0 in a docked window: fill the free height.
+    pub fn space(&mut self, p: Id, h: i32, view: [f64; 4]) -> Id { let w = World { view, home: view, equal: true, axes: false, log: [false; 2], data: Batch::new(&self.gl), top: Batch::new(&self.gl), field: None }; let id = self.canvas(p, h); let Kind::Canvas { world, .. } = &mut self.node(id).kind else { unreachable!() }; *world = Some(Box::new(w)); self.set_view(id, view); id }
+    /// The same with axes, grid and cursor values; x and y are scaled separately. The wheel over the labels of an axis zooms only that axis.
+    pub fn plot(&mut self, p: Id, h: i32, view: [f64; 4]) -> Id { let id = self.space(p, h, view); let w = self.world(id); w.axes = true; w.equal = false; id }
+    #[track_caller] fn world(&mut self, id: Id) -> &mut World { match &mut self.node(id).kind { Kind::Canvas { world: Some(w), .. } => w, _ => panic!("gui: {id:?} is not a plot or space") } }
+    /// The data have the logarithm (base 10) of the real values on these axes (x, y): label them with the values.
+    pub fn log_axes(&mut self, id: Id, x: bool, y: bool) { self.world(id).log = [x, y]; self.mark_dirty(id); }
+    /// Record the drawing in the coordinates of a plot or space. Line widths, dots and notes are in pixels, everything else is scaled.
+    pub fn draw_in(&mut self, id: Id, f: impl FnOnce(&mut DrawList)) { let mut d = std::mem::take(&mut self.scratch); d.clear(); f(&mut d); self.world(id).data.set(&d); self.scratch = d; self.redraw_in(id); }
+    /// Show a field below the drawing, its corners at x0, y0, x1, y1. After changing the field call this again or `redraw_in`.
+    pub fn set_field(&mut self, id: Id, f: Option<(&Rc<Field>, [f64; 4])>) { self.world(id).field = f.map(|(f, r)| (f.clone(), r)); self.redraw_in(id); }
+    /// The drawing or field changed on the GPU, the axes did not.
+    pub fn redraw_in(&mut self, id: Id) { if let Some(u) = &mut self.node(id).unit { u.stale = true; } self.stale_above(id.0); self.redraw = true; }
+    /// Visible range left, bottom, right, top; also where a double click returns to.
+    #[track_caller] pub fn set_view(&mut self, id: Id, v: [f64; 4]) { assert!(v.iter().all(|x| x.is_finite()) && v[0] != v[2] && v[1] != v[3], "gui: empty view {v:?}"); let w = self.world(id); if w.home != v || w.view != v { w.view = v; w.home = v; self.mark_dirty(id); } }
+    pub fn view(&self, id: Id) -> [f64; 4] { let Kind::Canvas { world: Some(w), .. } = &self.nodes[id.0 as usize].kind else { panic!("gui: {id:?} is not a plot or space") }; self.seen(id.0, w) }
     /// Shows an offscreen image 1:1, e.g. a 3D view or a thumbnail. After rendering into it again call `mark_dirty`.
     pub fn picture(&mut self, p: Id, t: Rc<Target>) -> Id { self.push(Some(p), Kind::Picture(t), Cache::Geom) }
     /// The explicit cache flag of a node.
@@ -195,6 +217,24 @@ impl Gui {
     pub fn needs_redraw(&self) -> bool { !self.events.is_empty() || self.redraw || self.relayout || self.debug || self.nodes.iter().any(|n| n.visible && n.cache == Cache::Live) }
     pub fn events(&mut self) -> Vec<Ev> { self.layout_all(); std::mem::take(&mut self.events) }
 
+    // ---- drawings with their own coordinates
+    /// Part of the canvas used by the drawing: x0, y0, x1, y1 from its corner. The rest is for axis labels.
+    fn inner_rect(&self, n: u32, w: &World) -> [i32; 4] { let r = self.nodes[n as usize].r; if w.axes { [8 * C, 4, (r[2] - 6).max(8 * C + 1), (r[3] - LINE - 2).max(5)] } else { [0, 0, r[2].max(1), r[3].max(1)] } }
+    /// The view really shown: with `equal` the shorter side is extended.
+    fn seen(&self, n: u32, w: &World) -> [f64; 4] { let mut v = w.view; if w.equal { let q = self.inner_rect(n, w); let (pw, ph) = ((q[2] - q[0]) as f64, (q[3] - q[1]) as f64); let s = ((v[2] - v[0]).abs() / pw).max((v[3] - v[1]).abs() / ph); for (k, p) in [(0, pw), (1, ph)] { let (c, d) = ((v[k] + v[k + 2]) * 0.5, s * p * 0.5 * (v[k + 2] - v[k]).signum()); v[k] = c - d; v[k + 2] = c + d; } } v }
+    /// Coordinates of a point on the screen (layout units).
+    fn in_canvas(&self, n: u32, x: f32, y: f32) -> [f64; 2] { let o = self.origin(n); let (x, y) = (x as f64 - o[0] as f64, y as f64 - o[1] as f64); let Kind::Canvas { world, .. } = &self.nodes[n as usize].kind else { unreachable!() }; let Some(w) = world else { return [x, y] }; let q = self.inner_rect(n, w).map(|x| x as f64); let v = self.seen(n, w); [v[0] + (x - q[0]) / (q[2] - q[0]) * (v[2] - v[0]), v[3] + (y - q[1]) / (q[3] - q[1]) * (v[1] - v[3])] }
+    fn move_view(&mut self, n: u32, f: impl Fn(usize, f64) -> f64) { let Kind::Canvas { world: Some(w), .. } = &self.nodes[n as usize].kind else { unreachable!() }; let v = self.seen(n, w); let v: [f64; 4] = std::array::from_fn(|k| f(k & 1, v[k])); let ok = |a: f64, b: f64| (b - a).abs() > 1e-12 * a.abs().max(b.abs()) && (b - a).is_finite(); if ok(v[0], v[2]) && ok(v[1], v[3]) { self.world(Id(n)).view = v; self.mark_dirty(Id(n)); } } // stops where f64 has no more digits
+    /// Pixels of the drawing area on the target, for a canvas whose corner is at `o`.
+    fn inner_px(&self, n: u32, w: &World, o: [i32; 2]) -> [f32; 4] { let q = self.inner_rect(n, w); let s = self.px_size(n); [o[0] + self.px(q[0]), o[1] + self.px(q[1]), o[0] + self.px(q[2]).min(s[0]), o[1] + self.px(q[3]).min(s[1])].map(|x| x as f32) }
+    fn axes(&self, n: u32, w: &World, d: &mut DrawList) {
+        let q = self.inner_rect(n, w); let v = self.seen(n, w); let t = &self.theme; let [x0, y0, x1, y1] = q.map(|x| x as f32); d.rect(x0, y0, x1 - x0, y1 - y0, t.bg);
+        for k in 0..2 { let (a, b) = (v[k], v[k + 2]); let len = if k == 0 { x1 - x0 } else { y1 - y0 }; let (first, step, num) = ticks(a, b, (len / if k == 0 { 80. } else { 34. }).max(2.) as usize, w.log[k]);
+            for i in 0..num { let z = (first + i as f64) * step; let u = ((z - a) / (b - a)) as f32 * len; let s = tick_text(z, step, w.log[k]); let l = s.len() as f32 * CH;
+                if k == 0 { let x = (x0 + u).round(); d.rect(x, y0, 1., y1 - y0, t.item); d.text((x - l * 0.5).round().min(self.nodes[n as usize].r[2] as f32 - l), y1 + 1., CH, t.hover, &s); } else { let y = (y1 - u).round(); d.rect(x0, y, x1 - x0, 1., t.item); d.text(x0 - l - 4., (y - CH).max(0.), CH, t.hover, &s); } } }
+        d.frame(x0, y0, x1 - x0, y1 - y0, 1., t.line);
+    }
+
     // ---- layout: stacks of rows, sizes in pixels, no constraint solver
     fn layout_all(&mut self) {
         if !self.relayout { return; } self.relayout = false; self.redraw = true; self.layout_docks();
@@ -206,15 +246,16 @@ impl Gui {
     /// Docked windows take strips from the screen in order; what remains is `free`.
     fn layout_docks(&mut self) {
         let mut f = [0, 0, self.size[0], self.size[1]];
-        for i in 0..self.docks.len() { let Dock { n, side, size, on, float } = self.docks[i]; let k = n as usize; if !self.nodes[k].visible { continue; }
+        for i in 0..self.docks.len() { let Dock { n, side, size, on, float, fill } = self.docks[i]; let k = n as usize; if !self.nodes[k].visible { continue; }
             let lr = matches!(side, Side::Left | Side::Right); let s = if self.open(n) { size.min(f[if lr { 2 } else { 3 }] - 2 * ROW).max(ROW) } else { ROW };
             let r = if !on { [float[0], float[1], float[2], self.size[1] - PAD] } else { match side { Side::Left => [f[0], f[1], s, f[3]], Side::Right => [f[0] + f[2] - s, f[1], s, f[3]], Side::Top => [f[0], f[1], f[2], s], Side::Bottom => [f[0], f[1] + f[3] - s, f[2], s] } };
             let sc = self.nodes[k].kids[0] as usize; if let Kind::Scroll { h, .. } = &mut self.nodes[sc].kind { *h = (r[3] - ROW - 2 * PAD).max(ROW); }
             if !on { self.layout(n, r[2]); continue; }
             match side { Side::Left => { f[0] += s; f[2] -= s } Side::Right => f[2] -= s, Side::Top => { f[1] += s; f[3] -= s } Side::Bottom => f[3] -= s }
-            self.arrange(n, r[2]); self.set_size(n, r[2], r[3]); self.nodes[k].r = r; }
+            self.fill = fill; self.arrange(n, r[2]); let sc = self.nodes[k].kids[0]; let spare = (r[3] - ROW - 2 * PAD).max(ROW) - self.nodes[self.nodes[sc as usize].kids[0] as usize].r[3]; if spare != 0 && self.open(n) && self.has_fill(n) { self.fill = (fill + spare).max(4 * ROW); self.docks[i].fill = self.fill; self.arrange(n, r[2]); } self.fill = 200; self.set_size(n, r[2], r[3]); self.nodes[k].r = r; }
         self.free = [f[0], f[1], f[2].max(1), f[3].max(1)];
     }
+    fn has_fill(&self, n: u32) -> bool { let a = &self.nodes[n as usize]; a.visible && (matches!(a.kind, Kind::Canvas { h: 0, .. }) || a.kids.iter().any(|&k| self.has_fill(k))) }
     // A unit is rebuilt only if something in it moved or changed size; a moved unit only makes the images around it stale.
     fn set_size(&mut self, n: u32, w: i32, h: i32) { let a = &mut self.nodes[n as usize]; if (a.r[2], a.r[3]) != (w, h) { a.r[2] = w; a.r[3] = h; if matches!(a.kind, Kind::Canvas { .. }) { self.events.push(Ev::Paint(Id(n))); } self.mark_dirty(Id(n)); } }
     fn set_pos(&mut self, n: u32, x: i32, y: i32) { let a = &mut self.nodes[n as usize]; if (a.r[0], a.r[1]) != (x, y) { a.r[0] = x; a.r[1] = y; if a.cache == Cache::Inherit { self.mark_dirty(Id(n)) } else { self.stale_above(n) } } }
@@ -230,7 +271,7 @@ impl Gui {
                 let bar = old[3] > max; let mut hc = self.layout(c, room(bar)); if (hc > max) != bar { hc = self.layout(c, room(!bar)); } // the bar takes space only when needed; starting from the last state avoids a needless rebuild
                 let h = if fit { hc.min(max) } else { max }; self.set_pos(c, 0, old[1].clamp((h - hc).min(0), 0)); if self.nodes[c as usize].r != old { self.mark_dirty(Id(n)); } h }
             Kind::Tabs { sel, .. } => { let c = kids[*sel]; let hc = self.layout(c, w); self.set_pos(c, 0, ROW + PAD); ROW + PAD + hc }
-            Kind::Item(i) if i.is(SEP) => 5, Kind::Item(_) | Kind::Choice { .. } => ROW, Kind::List { rows, .. } => *rows as i32 * LINE + 2, Kind::Table { rows, .. } => (*rows as i32 + 1) * LINE + 2, Kind::Canvas { h, .. } => *h, Kind::Picture(t) => (t.h as f32 / self.scale).ceil() as i32 };
+            Kind::Item(i) if i.is(SEP) => 5, Kind::Item(_) | Kind::Choice { .. } => ROW, Kind::List { rows, .. } => *rows as i32 * LINE + 2, Kind::Table { rows, .. } => (*rows as i32 + 1) * LINE + 2, Kind::Canvas { h: 0, .. } => self.fill.max(4 * ROW), Kind::Canvas { h, .. } => *h, Kind::Picture(t) => (t.h as f32 / self.scale).ceil() as i32 };
         self.nodes[k].kids = kids; h
     }
     fn origin(&self, mut n: u32) -> [i32; 2] { let mut o = [0; 2]; loop { let a = &self.nodes[n as usize]; o[0] += a.r[0]; o[1] += a.r[1]; match a.parent { Some(p) => n = p, None => return o } } }
@@ -263,7 +304,7 @@ impl Gui {
                     for r in 0..*rows { let yy = fy + ((r as i32 + 1) * LINE) as f32; let e = ed.filter(|e| e.cell == Some((top + r, c))); if let Some(e) = e { d.rect(tx(cx - 1), yy, (m as i32 * C) as f32, LINE as f32, if e.bad { t.error } else { t.bg }); } d.text_max(tx(cx), yy, CH, t.text, e.map_or(cells[r * nc + c].as_str(), |e| e.visible(k.chars)), m); }
                     cx += (k.chars as i32 + 1) * C; if c + 1 < nc && cx < w { d.rect(tx(cx - 5), fy, 1., fh, t.line); } }
                 if nr > rows { let (bh, by) = thumb(*rows as i32, *nr as i32, *top as i32, h - LINE); d.rect(tx(w - BAR), fy + (LINE + by) as f32, BAR as f32, bh as f32, t.line); } }
-            Kind::Canvas { list, .. } => { d.rect(fx, fy, fw, fh, t.field); assert!(o == [0, 0], "canvas is always its own unit"); d.prims.extend_from_slice(&list.prims); }
+            Kind::Canvas { list, world, .. } => { d.rect(fx, fy, fw, fh, t.field); assert!(o == [0, 0], "canvas is always its own unit"); match world { None => d.prims.extend_from_slice(&list.prims), Some(w) => if w.axes { self.axes(n, w, d) } } }
             Kind::Picture(_) => {}
         }
         d.place(from, [0.; 2], self.scale, o.map(|x| x as f32));
@@ -273,7 +314,7 @@ impl Gui {
     fn refresh(&mut self, n: u32) {
         let k = n as usize; if !self.nodes[k].visible { return; } if self.open(n) { for i in 0..self.nodes[k].kids.len() { let c = self.nodes[k].kids[i]; self.refresh(c); } }
         let live = self.nodes[k].cache == Cache::Live; let Some(u) = &self.nodes[k].unit else { return };
-        if u.dirty || live { let mut d = std::mem::take(&mut self.scratch); d.clear(); self.emit(n, [0; 2], &mut d); let u = self.nodes[k].unit.as_mut().unwrap(); u.batch.set(&d); u.dirty = false; u.flash = 12; self.scratch = d; self.stats.rebuilt += 1; }
+        if u.dirty || live { let mut d = std::mem::take(&mut self.scratch); d.clear(); self.emit(n, [0; 2], &mut d); let u = self.nodes[k].unit.as_mut().unwrap(); u.batch.set(&d); u.dirty = false; u.flash = 12; if let Kind::Canvas { list, world: Some(w), .. } = &mut self.nodes[k].kind { d.clear(); d.prims.extend_from_slice(&list.prims); d.place(0, [0.; 2], self.scale, [0.; 2]); w.top.set(&d); } self.scratch = d; self.stats.rebuilt += 1; }
         let u = self.nodes[k].unit.as_mut().unwrap(); if !u.stale { return; } u.stale = false; let Some(img) = &u.img else { return }; let old = self.gl.current_fbo(); let (w, h) = (img.w as f32, img.h as f32); img.bind(); self.gl.clear(0xFF000000); // opaque: alpha stays 1, so the copy needs no blending
         self.compose(n, [0; 2], [0., 0., w, h], Pass::IntoImage, true); self.gl.bind_fbo(old.0, old.1, old.2); self.stats.images += 1;
     }
@@ -284,7 +325,10 @@ impl Gui {
         if let Some(u) = &a.unit { let live = a.cache == Cache::Live;
             if pass == Pass::IntoImage && live { return; }
             if pass != Pass::LiveOnly || live { self.stats.draws += 1; next = if pass == Pass::LiveOnly { Pass::Screen } else { pass };
-                match (&u.img, &a.kind) { (Some(t), _) if !is_image_root => { self.d2.image(&t.color, f, clip, true); if pass == Pass::IntoImage { return; } next = Pass::LiveOnly; } (_, Kind::Picture(t)) => self.d2.image(&t.color, f, clip, true), _ => { self.stats.prims += u.batch.len() as u32; self.d2.draw(&u.batch, f, clip) } } } }
+                match (&u.img, &a.kind) { (Some(t), _) if !is_image_root => { self.d2.image(&t.color, f, clip, true); if pass == Pass::IntoImage { return; } next = Pass::LiveOnly; } (_, Kind::Picture(t)) => self.d2.image(&t.color, f, clip, true), _ => { self.stats.prims += u.batch.len() as u32; self.d2.draw(&u.batch, f, clip);
+                        if let Kind::Canvas { world: Some(w), .. } = &a.kind { let q = self.inner_px(n, w, o); let v = self.seen(n, w); let s = [((q[2] - q[0]) as f64 / (v[2] - v[0])), ((q[3] - q[1]) as f64 / (v[1] - v[3]))]; let c = [clip[0].max(q[0]), clip[1].max(q[1]), clip[2].min(q[2]), clip[3].min(q[3])]; self.stats.prims += (w.data.len() + w.top.len()) as u32; self.stats.draws += 2;
+                            if let Some((g, r)) = &w.field { g.draw([(q[0] as f64 + (r[0] - v[0]) * s[0]) as f32, (q[1] as f64 + (r[1] - v[3]) * s[1]) as f32, ((r[2] - r[0]) * s[0]) as f32, ((r[3] - r[1]) * s[1]) as f32], c); }
+                            self.d2.draw_scaled(&w.data, [v[0] as f32, v[3] as f32], s.map(|x| x as f32), self.scale, [q[0], q[1]], c); self.d2.draw(&w.top, f, clip); } } } } }
         if self.open(n) { for i in 0..self.nodes[n as usize].kids.len() { let c = self.nodes[n as usize].kids[i]; let r = self.nodes[c as usize].r; self.compose(c, [o[0] + self.px(r[0]), o[1] + self.px(r[1])], clip, next, false); } }
     }
     fn fit_screen(&mut self) { self.size = self.screen.map(|x| (x as f32 / self.scale).ceil() as i32); }
@@ -300,6 +344,7 @@ impl Gui {
     fn overlay(&self, d: &mut DrawList) {
         let t = &self.theme; if let Some(i) = self.edge { let [x, y, w, h] = self.edge_rect(i).map(|x| x as f32); d.rect(x + 1., y + 1., w - 2., h - 2., t.hover); self.overlay_px(d, 0, self.docks[i].n); }
         if let (Some(n), Grab::None | Grab::Press(_)) = (self.hover, self.grab) { if self.shown(n) { let o = self.origin(n); let r = self.nodes[n as usize].r; let k = d.prims.len(); d.frame(o[0] as f32, o[1] as f32, r[2] as f32, r[3] as f32, 1., t.hover); self.overlay_px(d, k, n); } }
+        if let Some(n) = self.at(self.mouse[0], self.mouse[1]).filter(|_| self.popup.is_none()) { if let Kind::Canvas { world: Some(w), .. } = &self.nodes[n as usize].kind { let q = self.inner_rect(n, w); let o = self.origin(n); if w.axes && inside(q, self.mouse[0] as i32 - o[0], self.mouse[1] as i32 - o[1]) { let v = self.seen(n, w); let p = self.in_canvas(n, self.mouse[0], self.mouse[1]); let f = |k: usize| tick_text(p[k], ((v[k + 2] - v[k]) / 500.).abs(), w.log[k]); let s = format!("{}, {}", f(0), f(1)); let k = d.prims.len(); let l = s.len() as f32 * CH + 6.; let (x, y) = ((o[0] + q[2]) as f32 - l - 2., (o[1] + q[1] + 2) as f32); d.rect(x, y, l, LINE as f32, 0xC0000000); d.text(x + 3., y, CH, t.text, &s); self.overlay_px(d, k, n); } } }
         if let Some(e) = &self.edit { let k = d.prims.len(); let [x, y, m] = self.edit_x(e); let see = |i: usize| i.clamp(e.off, e.off + m as usize) - e.off; let (a, b) = (see(e.cur.min(e.anchor)), see(e.cur.max(e.anchor))); if b > a { d.rect((x + a as i32 * C) as f32, y as f32, ((b - a) as i32 * C) as f32, LINE as f32, 0x604C7FB8); } d.rect((x + see(e.cur) as i32 * C) as f32 - 1., y as f32, 2., LINE as f32, t.hover); self.overlay_px(d, k, e.n); }
         if let (Some(n), Grab::None, None, None) = (self.tip.filter(|&n| self.shown(n)), self.grab, self.popup, &self.edit) { let k = d.prims.len(); let a = &self.nodes[n as usize]; let o = self.origin(n); let m = a.tip.lines().map(|l| l.chars().count()).max().unwrap_or(0) as i32; let (w, h) = (m * C + 8, a.tip.lines().count() as i32 * LINE + 4); // below the node, or above it at the bottom of the screen
             let y = if o[1] + a.r[3] + 2 + h <= self.size[1] { o[1] + a.r[3] + 2 } else { (o[1] - h - 2).max(0) }; let x = (o[0] + 8).min(self.size[0] - w).max(0); d.rect((x - 1) as f32, (y - 1) as f32, (w + 2) as f32, (h + 2) as f32, t.line); d.rect(x as f32, y as f32, w as f32, h as f32, t.field); for (i, l) in a.tip.lines().enumerate() { d.text((x + 4) as f32, (y + 2 + i as i32 * LINE) as f32, CH, t.text, l); } self.overlay_px(d, k, n); }
@@ -356,14 +401,17 @@ impl Gui {
                 if let Some((n, h)) = self.popup { let [px, py, w, hh] = self.popup_rect(n); let inside = x as i32 >= px && (x as i32) < px + w && y as i32 >= py && (y as i32) < py + hh; let q = inside.then(|| ((y as i32 - py) / ROW) as usize); if q != h { self.popup = Some((n, q)); self.redraw = true; } return true; }
                 match self.grab { Grab::Move(n, dx, dy) => { let r = &mut self.nodes[n as usize].r; r[0] = (x - dx) as i32; r[1] = (y - dy) as i32; self.redraw = true; }
                     Grab::Edge(i) => self.drag_edge(i, x, y),
+                    Grab::Pan(n, x0, y0) => { let (a, b) = (self.in_canvas(n, x0, y0), self.in_canvas(n, x, y)); self.move_view(n, |k, v| v + a[k] - b[k]); self.grab = Grab::Pan(n, x, y); }
+                    Grab::Point(n) => { let at = self.in_canvas(n, x, y); self.events.push(Ev::Point { id: Id(n), at, what: Press::Move }); }
                     Grab::Pull(n, x0, y0) => if (x - x0).abs().max((y - y0).abs()) > ROW as f32 { let i = self.dock_of(n).unwrap(); let r = self.nodes[n as usize].r; let fw = self.docks[i].float[2]; let mut dx = x0 as i32 - r[0]; if dx >= fw { dx = fw / 2; } let dy = (y0 as i32 - r[1]).min(ROW / 2); self.set_docked(Id(n), false); self.move_to(Id(n), x as i32 - dx, y as i32 - dy); self.grab = Grab::Move(n, dx as f32, dy as f32); }
                     Grab::Slide(n) => self.slide(n, x), Grab::Num(n, x0, v0) => { let Kind::Item(i) = &self.nodes[n as usize].kind else { unreachable!() }; let v = v0 + (x - x0) as f64 * i.step; self.change(n, v); }
                     Grab::Bar(n) => self.drag_bar(n, y), Grab::Select => { if let Some(mut e) = self.edit.take() { e.cur = self.char_at(&e, x); self.edit = Some(e); self.touch(); } }
-                    _ => { let edge = self.edge_at(x, y); let h = self.at(x, y).filter(|&n| edge.is_none() && self.interactive(n)); let mut tip = self.at(x, y); while let Some(k) = tip { if !self.nodes[k as usize].tip.is_empty() { break; } tip = self.nodes[k as usize].parent; } if edge.is_some() { tip = None; }
+                    _ => { let edge = self.edge_at(x, y); if self.at(x, y).is_some_and(|n| matches!(self.nodes[n as usize].kind, Kind::Canvas { world: Some(_), .. })) { self.redraw = true; } /* cursor values */ let h = self.at(x, y).filter(|&n| edge.is_none() && self.interactive(n)); let mut tip = self.at(x, y); while let Some(k) = tip { if !self.nodes[k as usize].tip.is_empty() { break; } tip = self.nodes[k as usize].parent; } if edge.is_some() { tip = None; }
                         if (h, edge, tip) != (self.hover, self.edge, self.tip) { self.hover = h; self.edge = edge; self.tip = tip; self.redraw = true; } return self.grab != Grab::None || edge.is_some() || self.at(x, y).is_some(); } } true }
             Event::MouseDown { button, x, y, clicks } => self.press(*button, *x / k, *y / k, *clicks),
-            Event::MouseUp { button, x, y } => { let g = self.grab; if *button != sys::LEFT || g == Grab::None { return false; } self.grab = Grab::None; self.redraw = true; if let Grab::Press(n) = g { if self.at(*x / k, *y / k) == Some(n) { self.events.push(Ev::Click(Id(n))); } } true }
-            Event::Wheel { dy, x, y } => { let mut n = self.at(*x / k, *y / k); let any = n.is_some(); while let Some(k) = n { if matches!(self.nodes[k as usize].kind, Kind::List { .. } | Kind::Table { .. } | Kind::Scroll { .. }) { self.cancel(); self.scroll_by(k, -(*dy as i32) * 2); break; } n = self.nodes[k as usize].parent; } any }
+            Event::MouseUp { button, x, y } => { let g = self.grab; if (*button == sys::LEFT) == matches!(g, Grab::Pan(..)) || g == Grab::None { return false; } self.grab = Grab::None; if let Grab::Point(n) = g { let at = self.in_canvas(n, *x / k, *y / k); self.events.push(Ev::Point { id: Id(n), at, what: Press::Up }); } self.redraw = true; if let Grab::Press(n) = g { if self.at(*x / k, *y / k) == Some(n) { self.events.push(Ev::Click(Id(n))); } } true }
+            Event::Wheel { dy, x, y } => { let (mx, my) = (*x / k, *y / k); let mut n = self.at(mx, my); if let Some(c) = n { if let Kind::Canvas { world: Some(w), .. } = &self.nodes[c as usize].kind { let q = self.inner_rect(c, w); let o = self.origin(c); let a = self.in_canvas(c, mx, my); let z = 0.85f64.powf(*dy as f64); let on = [mx as i32 - o[0] >= q[0], my as i32 - o[1] < q[3]]; self.move_view(c, |k, v| if on[k] { a[k] + (v - a[k]) * z } else { v }); return true; } }
+                let any = n.is_some(); while let Some(k) = n { if matches!(self.nodes[k as usize].kind, Kind::List { .. } | Kind::Table { .. } | Kind::Scroll { .. }) { self.cancel(); self.scroll_by(k, -(*dy as i32) * 2); break; } n = self.nodes[k as usize].parent; } any }
             Event::KeyDown { key, mods, .. } => { self.mods = *mods; self.key(*key, *mods) }
             Event::KeyUp { mods, .. } => { self.mods = *mods; false }
             Event::Text(s) => { let Some(e) = &mut self.edit else { return false }; e.insert(s); self.touch(); true }
@@ -397,6 +445,9 @@ impl Gui {
             Kind::Item(i) if i.is(BUTTON) => if left { self.grab = Grab::Press(n) },
             Kind::Item(i) if i.is(TEXT) => { self.begin_edit(n, None); self.grab = Grab::Select; if let Some(e) = &mut self.edit { e.off = 0; } if let Some(mut e) = self.edit.take() { e.cur = self.char_at(&e, x); e.anchor = e.cur; self.edit = Some(e); self.touch(); } }
             Kind::Item(i) if i.is(SLIDER | DRAG) => { if !left || clicks == 2 { self.grab = Grab::None; self.begin_edit(n, None); } else if i.is(SLIDER) { self.grab = Grab::Slide(n); self.slide(n, x); } else { self.grab = Grab::Num(n, x, i.value); } }
+            Kind::Canvas { world: Some(w), .. } if left && clicks == 2 && w.view != w.home => { w.view = w.home; self.mark_dirty(id); }
+            Kind::Canvas { world: Some(_), .. } if !left => self.grab = Grab::Pan(n, x, y),
+            Kind::Canvas { .. } if left => { let at = self.in_canvas(n, x, y); self.events.push(Ev::Point { id, at, what: Press::Down }); self.grab = Grab::Point(n); }
             Kind::Item(_) | Kind::Canvas { .. } | Kind::Picture(_) => {}
             Kind::Choice { .. } => self.popup = Some((n, None)),
             Kind::Tabs { names, sel } => if left && ly < ROW { let m = names.len() as i32; let i = (0..m).rfind(|i| i * w / m <= lx).unwrap() as usize; if i != *sel { self.events.push(Ev::Select(id, i)); self.open_tab(n, i); } },
@@ -424,3 +475,9 @@ impl Edit { /** the part shown in a field of `m` characters */ fn visible(&self,
 /// Scroll bar thumb (height, position) for `see` of `all` units starting at `top`, on a track of `h` pixels.
 fn thumb(see: i32, all: i32, top: i32, h: i32) -> (i32, i32) { let bh = (h as i64 * see as i64 / all as i64).max(12) as i32; (bh, ((h - bh) as i64 * top as i64 / (all - see).max(1) as i64) as i32) }
 fn show_row(top: usize, rows: usize, i: usize) -> usize { if i < top { i } else if i >= top + rows { i + 1 - rows } else { top } }
+
+fn inside(q: [i32; 4], x: i32, y: i32) -> bool { x >= q[0] && x < q[2] && y >= q[1] && y < q[3] }
+/// Round numbers in a..b, about `n` of them: index of the first, step (1, 2 or 5 times a power of ten), count. On a logarithmic axis whole decades if there are enough.
+pub fn ticks(a: f64, b: f64, n: usize, log: bool) -> (f64, f64, usize) { let (lo, hi) = (a.min(b), a.max(b)); let raw = (hi - lo) / n as f64; let p = 10f64.powf(raw.log10().floor()); let mut s = p * [1., 2., 5., 10.].into_iter().find(|m| m * p >= raw * 0.999).unwrap(); if log && s < 1. && hi - lo > 2. { s = 1.; } let first = (lo / s - 1e-9).ceil(); (first, s, ((hi / s + 1e-9).floor() - first + 1.).max(0.) as usize) }
+/// Number with as many digits as the step between ticks needs, at most about 8 characters.
+pub fn tick_text(z: f64, step: f64, log: bool) -> String { if log { let v = 10f64.powf(z); return if z.abs() < 4. && step < 1. { format!("{v:.3}") } else if step >= 1. { format!("1e{z:.0}") } else { format!("{v:.2e}") }; } let m = z.abs().max(step); if m >= 1e6 || step < 1e-5 { let d = (m.log10().floor() - step.log10().floor()).clamp(0., 3.) as usize; return format!("{:.*e}", d, if z.abs() < step * 1e-6 { 0. } else { z }); } let s = format!("{:.*}", (-(step * 1.001).log10().floor()).max(0.) as usize, z); if s.trim_start_matches(['-', '0', '.']).is_empty() { s.trim_start_matches('-').into() } else { s } }
