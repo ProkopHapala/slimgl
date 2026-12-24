@@ -1,0 +1,126 @@
+---
+type: ToDo
+title: slimgl - what we plan to implement
+description: Prioritized work list; each item says who needs it, where to take it from, and how we know it works
+tags: [plan, gui, 3d, migration, publishing]
+timestamp: 2026-12-24
+---
+
+# ToDo
+
+- Why things are the way they are: [DESIGN.md](DESIGN.md)
+- Sources of code and ideas, and the programs to migrate: [RELATED_PROJECTS.md](RELATED_PROJECTS.md)
+
+**Rules for this list.** Something is added only if a program in RELATED_PROJECTS.md needs it. An item is ticked only after its check passed and the user has seen it. The order is a proposal, based on what blocks the most programs.
+
+Short names: SSE = SimpleSimulationEngine/cpp, RSR = rusty_space_rocks, BoC = blood_of_civilization.
+
+## Working now
+
+Covered by `tests/checks.rs` or the examples; awaiting the user's judgement by hand.
+
+- Window, input, clipboard, hidden runs with `--shot`
+- 2D rectangles, rounded boxes, lines, SDF text, images
+- GUI: windows, groups, rows, scroll areas, label, button, slider, number, text, check box, drop-down, list, table, canvas, picture; cache flag; debug overlay
+- 3D: spheres, sticks, cones, arrows, labels, additive particles, lines, triangle meshes, camera, picking
+- Optional compute shaders
+
+## Milestone 1: comfortable to use
+
+- [ ] **Try all examples by hand** and list what feels wrong: mouse mapping, colours, sizes, speeds (user)
+- [ ] **Docked panels**: left, right, top, bottom, with a draggable edge, and the free rectangle in the middle for the 3D view. Needed by `sc_editor`, `sc_dynamics`, `boc_pipedream`, `boc_app`, `boc_procedural2d` and four learn_Rust demos. Check: resizing the window rebuilds only panels whose size changed
+- [ ] **3D view inside a rectangle** of the window (GL viewport + scissor), instead of only `Camera::shift_x`. Check: picking agrees with the drawing in an off-centre view
+- [ ] **Separator and coloured label.** Used in almost every program
+- [ ] **Tooltips** and a **progress bar** (`boc_app`, `sc_editor`)
+- [ ] **Tab bar** (`boc_app/src/widgets/tab_bar.rs`)
+- [ ] **Smooth outlines** of spheres and sticks. Compare multisampling with coverage computed in the shader; measure both with `examples/bench.rs`
+- [ ] **UI scale** for high-DPI screens: `CH`, `ROW` etc. become values instead of constants
+- [ ] Text box: scroll text longer than the box (now cut); Tab moves to the next field
+- [ ] Bring the camera's fixed views (top, side, front) from `sc_app/src/camera.rs`
+
+## Milestone 2: GUI parts we know from C++
+
+Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
+
+- [ ] **Tree view**: scene hierarchy, files (`TreeView`; assembly outliner in `sc_editor/src/assembly_ui.rs`)
+- [ ] **Context menu and menu bar**
+- [ ] **Key bindings** that can be listed and changed (`Commander`, `CommandList`)
+- [ ] **Binding widgets to parameters** without writing an event branch for each (`GUIPanelWatcher`, `BoundGUI`). Design question: must not bring back callbacks or per-frame rebuilding
+- [ ] **Table**: sort by column, resize columns, several selected rows, copy as text
+- [ ] **Console** with history (`Console.h`; `boc_app/src/panels/console.rs`), and a multi-line read-only text view for logs
+- [ ] **File dialog**, built from tree and list; no extra crate
+- [ ] Translucent cached images (premultiplied alpha, DESIGN.md 4.3)
+
+## Milestone 3: 2D plots and fields
+
+- [ ] **Plot** with axes, ticks, legend, zoom, cursor values, log scale (`Plot2D.{h,cpp}`; replaces `egui_plot`)
+- [ ] **Colour ramps** in one place (`boc_plot/src/color.rs`; `rdbu`, `field_color` in the SurfMol viewers), and a colour bar
+- [ ] **Heatmap** from a float texture with the ramp in the shader, so that changing the range uploads nothing
+- [ ] **Contour lines** (`boc_plot/src/map.rs`, `DrawIso.h`)
+- [ ] **Pan and zoom canvas** for large 2D scenes (`boc_pipedream/src/canvas.rs`, `TiledView`, Kekule editor): zooming must not rebuild primitives
+- [ ] Filled polygons, Bezier curves, dashed 2D lines (needed by `boc_pipedream`)
+- [ ] Update part of a texture, for simulations that draw pixels (`boc_fluid2d`)
+
+## Milestone 4: 3D parts
+
+- [ ] **Gizmo**: move, rotate, scale (`EditorGizmo.h`)
+- [ ] **Rectangle selection** and highlighted selection as an outline or shell
+- [ ] **Isosurface** by marching cubes (`MarchingCubes.h`, `DrawIso.h`)
+- [ ] **Textured surface / height field**: surface potential (`molrender/src/surface_renderer.rs`), terrain (`boc_app/src/adapter/geo/terrain.rs`, `TerrainOGL3.h`)
+- [ ] **Indexed and instanced meshes**: one ship or tree drawn many times (`GLInstances.h`, `GLInstancedMesh.h`)
+- [ ] Capsules, cones, rings (`sc_visual/src/{solids,gizmos}.rs`), and the per-vertex ring markers
+- [ ] Trajectories with fading, and one polyline per atom from a history texture
+- [ ] Molecule thumbnails: many small views in one texture (`molgui/src/gui/thumbnailer.rs`)
+- [ ] First-person / fly camera (planned in SurfMol `ARCHITECTURE.md`)
+- [ ] Far scenes: check positions from orbital mechanics (1e11 m) with `set_pos_f64` and a moving origin
+- [ ] Ray marching of an SDF for smooth surfaces. Optional
+- [ ] Order of several translucent meshes
+- [ ] Bounding boxes or a KD-tree for picking and culling. **Only after a measurement** shows that the plain loop is too slow (`common/maps/kBoxes.h`, `FireCore/web/common_js/Buckets.js`)
+
+## Milestone 5: GPU simulation
+
+- [ ] Storage buffers for compute (now only images)
+- [ ] **OpenCL writes directly into slimgl positions** (`learn_Rust/examples/demo06_opencl_opengl_interop`). Must stay optional, without adding `ocl` to slimgl: expose the raw GL ids and show it in an example outside the crate
+- [ ] Shader reload while the program runs, showing errors in the window (`BoC/tools/stoy/src/runner.rs`)
+- [ ] Ping-pong render targets in float format, for simulations in fragment shaders
+
+## Milestone 6: publish on crates.io
+
+Details in DESIGN.md section 11. Only the user publishes, because a published version can never be deleted.
+
+- [ ] Choose the licence: MIT (now), or MIT + Apache-2.0 (user)
+- [ ] Add the DejaVu font notice to the package
+- [ ] Confirm the origin of `examples/data/adenine-thymine.xyz`, or replace it (user)
+- [ ] GitHub repository, fill in `repository` in `Cargo.toml` (user)
+- [ ] Screenshots in the README
+- [ ] Automatic build and tests on GitHub (needs a software GL driver such as llvmpipe)
+- [ ] Every public item documented
+- [ ] Try linking on Windows and macOS; read `gl_VertexID`, `texelFetch` and depth rules again for macOS GL 4.1
+- [ ] `cargo publish --dry-run`, then publish (user)
+
+## Milestone 7: migrate programs
+
+Not before the library is ready; decided by the user on 2026-12-24. The list, order and what blocks each one are in [RELATED_PROJECTS.md](RELATED_PROJECTS.md#2-programs-to-migrate). For every program:
+
+- [ ] The same scene side by side with the old version
+- [ ] Binary size, clean build time and frame time, before and after
+- [ ] The old version is kept until the user agrees to remove it
+
+## Later, or only if needed
+
+- Browser: WebGL2 through Emscripten. Keep the rules in DESIGN.md section 3 until then
+- Accented letters and Greek: larger atlas and a character lookup
+- Bold text; icons in the atlas
+- Several windows in one program
+- Touch input, gamepad
+
+## Will not do
+
+Vulkan or wgpu, TrueType at run time, a layout engine like CSS, themes and animations, a scene graph with domain objects, physics or molecular mechanics inside `src/`.
+
+## Open questions for the user
+
+1. **One math library or two?** `numtypes` (SurfMol) and `sc_math` (rusty_space_rocks) overlap. slimgl works with both, but the programs would profit from one.
+2. **Where do shared things that are not graphics go**, e.g. element colours and radii, `.xyz` reading? Not into slimgl; perhaps into `moltopo`.
+3. **`boc_app`**: leaving Bevy is a decision of its own. Does slimgl become the target of that plan?
+4. **Two bugs in the C++ GUI** (DESIGN.md section 9): typed decimals are lost (`GUI.cpp:260`), and magnified SDF text is blurred (`SDFFont.h`). Fix them there?

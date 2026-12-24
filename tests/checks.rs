@@ -1,0 +1,96 @@
+//! Diagnostic checks on a real GL context (harness = false: SDL wants the main thread). Prints the numbers; asserts invariants.
+//! Run: cargo test --release --test checks. Writes images to debug/checks/.
+use slimgl::{gui::*, math::*, sys::{self, key}, view3d::*, *};
+use std::rc::Rc;
+
+fn main() {
+    let (w, h) = (640, 480); let mut win = Window::offscreen(w, h, 1); println!("GL {}.{} {}  compute: {}", win.gl.version.0, win.gl.version.1, win.gl.renderer, win.gl.has_compute());
+    std::fs::create_dir_all("debug/checks").unwrap();
+    cache(&mut win); input(&mut win); scroll_and_live(&mut win); depth(&mut win); inside(&mut win); labels(&mut win); compute(&win); win.gl.check("end of checks"); println!("all checks passed");
+}
+fn save(win: &Window, n: &str) { let t = win.target(); gpu::write_png(&format!("debug/checks/{n}.png"), t.w, t.h, &t.pixels()); }
+fn frame(win: &mut Window, gui: &mut Gui) -> Vec<[u8; 4]> { win.target().bind(); win.gl.clear(0xFF101418); gui.draw(); win.gl.check("gui"); win.target().pixels() }
+fn click(g: &mut Gui, x: f32, y: f32, clicks: u8) { g.handle(&Event::MouseMove { x, y, dx: 0., dy: 0., buttons: 0 }); g.handle(&Event::MouseDown { button: sys::LEFT, x, y, clicks }); g.handle(&Event::MouseUp { button: sys::LEFT, x, y }); }
+fn press(g: &mut Gui, k: i32) { g.handle(&Event::KeyDown { key: k, mods: 0, repeat: false }); }
+fn mid(g: &mut Gui, id: Id) -> [f32; 2] { let r = g.rect(id); [r[0] as f32 + r[2] as f32 * 0.5, r[1] as f32 + r[3] as f32 * 0.5] }
+
+/// A window with one of everything; `nest` puts another cached group inside.
+fn build(gl: &Rc<Gl>, c: Cache, nest: Cache) -> (Gui, Id, Id, Id) {
+    let mut g = Gui::new(gl); let win = g.window("Panel", 40, 30, 300); let s = g.slider(win, "stiffness", 0.37, 0., 1.); g.check(win, "show bonds", true); g.button(win, "Relax"); g.text(win, "name", "benzene");
+    let sub = g.group(win, "nested"); g.number(sub, "dt", 0.05, 0.01); g.choice(sub, "style", &["balls", "sticks"], 1); g.cache(sub, nest);
+    let t = g.table(win, &[("i", 6, false), ("E [eV]", 10, true)], 5); g.fill_table(t, 1000, |r, c, s| *s = if c == 0 { r.to_string() } else { format!("{:.4}", r as f64 * -0.1) });
+    let cv = g.canvas(win, 60); g.paint(cv, |d, w, h| { d.polyline((0..60).map(|i| { let x = i as f32 / 59.; [x * w, h * (0.5 - 0.4 * (x * 12.).sin())] }), 1.5, 0xFFFFC040); d.disc(w * 0.5, h * 0.5, 9., 0xFF40C0FF); });
+    g.cache(win, c); (g, win, s, sub)
+}
+
+fn cache(win: &mut Window) {
+    let gl = win.gl.clone(); let mut reference = vec![];
+    for (c, n) in [(Cache::Geom, Cache::Inherit), (Cache::Image, Cache::Inherit), (Cache::Geom, Cache::Image), (Cache::Image, Cache::Image), (Cache::Image, Cache::Geom), (Cache::Live, Cache::Inherit)] {
+        let (mut g, w, s, sub) = build(&gl, c, n); let px = frame(win, &mut g); if reference.is_empty() { save(win, "gui"); reference = px.clone(); }
+        let bad = diff(&px, &reference); frame(win, &mut g); let idle = g.stats;
+        g.set_value(s, 0.8); frame(win, &mut g); let val = g.stats; let id = g.nodes_in(sub); g.set_value(id, 1.5); frame(win, &mut g); let inner = g.stats;
+        // drag the title bar
+        g.handle(&Event::MouseDown { button: sys::LEFT, x: 120., y: 38., clicks: 1 }); for k in 1..=10 { g.handle(&Event::MouseMove { x: 120. + k as f32 * 7., y: 38. + k as f32 * 3., dx: 7., dy: 3., buttons: 1 }); } let moved = frame(win, &mut g); let drag = g.stats; g.handle(&Event::MouseUp { button: sys::LEFT, x: 190., y: 68. });
+        assert_eq!(&g.rect(w)[..2], &[110, 60]); let (mut fresh, _, s2, sub2) = build(&gl, Cache::Geom, Cache::Inherit); fresh.set_value(s2, 0.8); let i2 = fresh.nodes_in(sub2); fresh.set_value(i2, 1.5); fresh.move_to(w, 110, 60); let f = frame(win, &mut fresh); let badm = diff(&moved, &f);
+        println!("cache {c:?}/{n:?}: differing pixels {bad} (after changes + drag {badm}); rebuilt/images: idle {}/{} slider {}/{} nested {}/{} drag {}/{}", idle.rebuilt, idle.images, val.rebuilt, val.images, inner.rebuilt, inner.images, drag.rebuilt, drag.images);
+        assert_eq!((bad, badm), (0, 0), "cache modes must give identical pixels"); if c != Cache::Live { assert_eq!((idle.rebuilt, idle.images, drag.rebuilt, drag.images), (0, 0, 0, 0), "idle and dragging must not rebuild"); assert_eq!((val.rebuilt, inner.rebuilt), (1, 1), "one change rebuilds one unit"); }
+    }
+}
+/// Number of differing pixels; prints the first few.
+fn diff(a: &[[u8; 4]], b: &[[u8; 4]]) -> usize { let v: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect(); for &i in v.iter().take(6) { println!("   pixel x={} y={}: {:?} instead of {:?}", i % 640, i / 640, a[i], b[i]); } v.len() }
+trait FirstKid { fn nodes_in(&self, g: Id) -> Id; }
+impl FirstKid for Gui { fn nodes_in(&self, g: Id) -> Id { self.children(g)[0] } }
+
+fn input(win: &mut Window) {
+    let mut g = Gui::new(&win.gl); let p = g.window("in", 0, 0, 200); let s = g.slider(p, "x", 0., 0., 10.); let n = g.int_slider(p, "n", 3, 1, 9); let t = g.text(p, "t", "ab"); let b = g.button(p, "go"); let k = g.check(p, "c", false); let c = g.choice(p, "m", &["one", "two", "three"], 0); let tb = g.table(p, &[("a", 5, false), ("b", 8, true)], 4); g.fill_table(tb, 50, |r, c, s| *s = format!("{}", r * (c + 1)));
+    let m = mid(&mut g, s); click(&mut g, m[0], m[1], 1); let e = g.events(); println!("slider click in the middle -> {e:?}"); assert!(matches!(e[..], [Ev::Value(i, v)] if i == s && (v - 5.).abs() < 0.05));
+    click(&mut g, m[0], m[1], 2); press(&mut g, key::BACKSPACE); g.handle(&Event::Text("7.25".into())); press(&mut g, key::RETURN); assert_eq!(g.events(), [Ev::Value(s, 7.25)]);
+    // decimals typed into the C++ GUI were ignored (GUI.cpp:260); a number out of range must be refused, not clamped
+    click(&mut g, m[0], m[1], 2); g.handle(&Event::Text("99".into())); press(&mut g, key::RETURN); frame(win, &mut g); save(win, "bad_number"); assert_eq!((g.events().len(), g.value(s)), (0, 7.25)); press(&mut g, key::ESCAPE);
+    let m = mid(&mut g, n); click(&mut g, m[0], m[1], 2); g.handle(&Event::Text("2.5".into())); press(&mut g, key::RETURN); assert_eq!(g.events(), []); press(&mut g, key::ESCAPE); click(&mut g, 196., m[1], 1); assert_eq!(g.events(), [Ev::Value(n, 9.)]);
+    let m = mid(&mut g, t); click(&mut g, m[0], m[1], 1); g.handle(&Event::Text("c".into())); press(&mut g, key::HOME); g.handle(&Event::Text("_".into())); press(&mut g, key::RETURN); assert_eq!(g.events(), [Ev::Text(t, "_abc".into())]);
+    let m = mid(&mut g, b); click(&mut g, m[0], m[1], 1); let m = mid(&mut g, k); click(&mut g, m[0], m[1], 1); assert_eq!(g.events(), [Ev::Click(b), Ev::Check(k, true)]);
+    let m = mid(&mut g, c); click(&mut g, m[0], m[1], 1); frame(win, &mut g); save(win, "popup"); click(&mut g, m[0], m[1] + 2. * 18., 1); assert_eq!(g.events(), [Ev::Select(c, 1)]);
+    let r = g.rect(tb); let (x, y) = ((r[0] + 60) as f32, (r[1] + 16 * 2 + 8) as f32); g.handle(&Event::Wheel { dy: -5., x, y }); g.fill_table(tb, 50, |r, c, s| *s = format!("{}", r * (c + 1))); click(&mut g, x, y, 1); click(&mut g, x, y, 2); g.handle(&Event::Text("zz".into())); press(&mut g, key::RETURN);
+    let e = g.events(); println!("table scrolled by 10 rows, second visible row edited -> {e:?}"); assert_eq!(e, [Ev::Select(tb, 11), Ev::Cell { id: tb, row: 11, col: 1, text: "zz".into() }]);
+    assert!(!g.handle(&Event::MouseDown { button: sys::LEFT, x: 500., y: 400., clicks: 1 }), "a click beside the GUI belongs to the application");
+}
+
+fn scroll_and_live(win: &mut Window) {
+    let mut g = Gui::new(&win.gl); let p = g.window("scroll", 10, 10, 220); let c = g.scroll(p, 100); let mut last = c; for i in 0..40 { last = g.slider(c, &format!("p{i:02}"), i as f64, 0., 40.); } let fps = g.label(p, "live"); g.cache(fps, Cache::Live); g.cache(p, Cache::Image); frame(win, &mut g);
+    g.handle(&Event::Wheel { dy: -4., x: 60., y: 60. }); let y = g.rect(last)[1]; frame(win, &mut g); save(win, "scroll"); println!("scrolling by 8 rows inside an Image window: rebuilt {} (window with its scrollbar thumb + Live label; not the 40 sliders), images {}; last slider at y={y}", g.stats.rebuilt, g.stats.images); assert_eq!((g.stats.rebuilt, g.stats.images), (2, 1));
+    g.edit_item(fps, |i| i.label = "changed".into()); frame(win, &mut g); assert_eq!((g.stats.rebuilt, g.stats.images), (1, 0), "a Live node must not touch the image around it"); assert!(g.needs_redraw());
+}
+
+/// Depth buffer against the same rays computed on the CPU.
+fn depth(win: &mut Window) {
+    let gl = win.gl.clone(); let font = Gui::new(&gl).font().clone(); let mut v = GraphView::new(&gl, &font); let mut cam = Camera::new(); cam.resize(640, 480);
+    let mut s = 1u32; let mut rnd = || { s ^= s << 13; s ^= s >> 17; s ^= s << 5; s as f32 / u32::MAX as f32 }; let p: Vec<[f32; 4]> = (0..60).map(|_| [rnd() * 8. - 4., rnd() * 6. - 3., rnd() * 6. - 3., 0.2 + 0.5 * rnd()]).collect(); let st: Vec<Stick> = (0..59).map(|i| Stick { ci: rgb(0xE05050), cj: rgb(0x50A0E0), ..Stick::new(i, i + 1, 0.12, 0) }).collect();
+    v.set_pos(&p); v.set_points(&(0..60).map(|i| [i, rgb(0x4090D0 + i * 0x030000)]).collect::<Vec<_>>()); v.set_sticks(&st); cam.fit(&p); cam.look([0.5, 0.4, 1.], [0., 1., 0.]);
+    for (persp, shift) in [(false, 0.), (true, 0.), (false, 0.3), (true, -0.2)] { cam.persp = persp; cam.shift_x = shift;
+        // spheres
+        v.stick_scale = 0.; v.point_scale = 1.; win.target().bind(); gl.clear(0xFFFFFFFF); v.draw(&cam); let d = win.target().depths(); let (mut worst, mut hits, mut edge) = (0f32, 0, 0);
+        for y in 0..480 { for x in 0..640 { let (ro, rd) = cam.ray(x as f32 + 0.5, y as f32 + 0.5); let g = d[y * 640 + x]; match pick_point(&p, 1., ro, rd) { Some((_, t)) if g < 1. => { hits += 1; let q = cam.project(madd(ro, rd, t)).unwrap(); let e = (q[2] - g).abs(); if e > 1e-4 { edge += 1 } else { worst = worst.max(e) } } None if g == 1. => {} _ => edge += 1 } } }
+        println!("spheres persp={persp} shift={shift}: {hits} pixels hit, worst depth error {worst:.1e} apart from {edge} silhouette pixels"); assert!(hits > 20000 && worst < 1e-4 && edge * 500 < hits, "sphere depth differs from the CPU ray");
+        // sticks: the surface point seen by the GPU must lie at the stick radius from the axis
+        v.stick_scale = 1.; v.point_scale = 0.; win.target().bind(); gl.clear(0xFFFFFFFF); v.draw(&cam); let d = win.target().depths(); let (mut worst, mut hits, mut miss) = (0f32, 0, 0); let (n, f) = (cam.project(cam.target).unwrap()[2], cam.fwd());
+        for y in (0..480).step_by(3) { for x in (0..640).step_by(3) { let g = d[y * 640 + x]; let (ro, rd) = cam.ray(x as f32 + 0.5, y as f32 + 0.5); let near = st.iter().map(|q| ray_segment(ro, rd, xyz(p[q.i as usize]), xyz(p[q.j as usize])).0).fold(f32::MAX, f32::min); if (near < 0.115) != (g < 1.) && !(0.115..0.125).contains(&near) { miss += 1; } if g == 1. { continue; } hits += 1;
+            let (mut a, mut b) = (0f32, 100f32); for _ in 0..50 { let m = 0.5 * (a + b); if cam.project(madd(ro, rd, m)).is_none_or(|q| q[2] < g) { a = m } else { b = m } } let q = madd(ro, rd, a); let r = st.iter().map(|s| (ray_segment(q, rd, xyz(p[s.i as usize]), xyz(p[s.j as usize])), s)).map(|(_, s)| { let (a, b) = (xyz(p[s.i as usize]), xyz(p[s.j as usize])); let u = sub(b, a); let t = (dot(sub(q, a), u) / dot(u, u)).clamp(0., 1.); norm(sub(q, madd(a, u, t))) }).fold(f32::MAX, f32::min); worst = worst.max(r - 0.12); } }
+        println!("sticks  persp={persp} shift={shift}: {hits} sampled pixels hit, surface off by at most {worst:.1e} (radius 0.12), {miss} pixels hit/miss mismatch, target depth {n:.3}, fwd {f:.2?}"); assert!(hits > 1000 && worst < 2e-3 && miss * 50 < hits, "stick surface is wrong");
+        v.point_scale = 0.6; win.target().bind(); gl.clear(0xFFFFFFFF); v.draw(&cam); save(win, &format!("graph_{}{}", if persp { "persp" } else { "ortho" }, if shift != 0. { "_shift" } else { "" }));
+    }
+    // picking through the rendered image position: project, then ray back
+    let mut worst = 0f32; for q in &p { let s = cam.project(xyz(*q)).unwrap(); let (ro, rd) = cam.ray(s[0], s[1]); let d = sub(xyz(*q), ro); worst = worst.max(norm(sub(d, mul(rd, dot(d, rd))))); } println!("project -> ray round trip: {worst:.1e}"); assert!(worst < 1e-3);
+}
+
+/// The eye inside a long wide stick: only back faces of the bounding box are in front of us.
+fn inside(win: &mut Window) { let gl = win.gl.clone(); let font = Gui::new(&gl).font().clone(); let mut v = GraphView::new(&gl, &font); let mut cam = Camera::new(); cam.resize(640, 480); cam.persp = true; v.set_pos(&[[0., 0., -9., 0.1], [2., 0., 9., 0.1], [-3., 0., -8., 1.]]); v.set_points(&[[2, rgb(0xFFFF00)]]); v.set_sticks(&[Stick::new(0, 1, 0.2, rgb(0x60C060))]); cam.zoom = 1.; cam.radius = 10.; win.target().bind(); gl.clear(0xFFFFFFFF); v.draw(&cam); save(win, "near"); let n = win.target().depths().iter().filter(|&&d| d < 1.).count(); println!("stick passing the eye: {n} pixels covered"); assert!(n > 3000, "stick beside the eye vanished"); }
+
+fn labels(win: &mut Window) {
+    let gl = win.gl.clone(); let font = Gui::new(&gl).font().clone(); let mut v = GraphView::new(&gl, &font); let mut cam = Camera::new(); cam.resize(640, 480); let p: Vec<[f32; 4]> = (0..12).map(|i| [(i % 4) as f32 * 2., (i / 4) as f32 * 2., 0., 0.6]).collect(); v.set_pos(&p); v.set_points(&(0..12).map(|i| [i, rgb(0xC0C0C0)]).collect::<Vec<_>>()); let s: Vec<String> = (0..12).map(|i| format!("C{i}")).collect(); v.set_labels(s.iter().enumerate().map(|(i, s)| (i, s.as_str()))); v.set_arrows(&(0..12).map(|i| [0.1 * i as f32, 1., 0.3, 0.]).collect::<Vec<_>>()); cam.fit(&p);
+    let mut l = Lines::new(&gl); l.aabb([-1., -1., -1.], [7., 5., 1.], 1.5, rgb(0x808080)); l.axes([-1., -1., -1.], 2., 3.); l.dashed([0., 0., 1.], [6., 4., 1.], 12, 2., rgb(0xD06000)); l.upload(); let mut m = Mesh::new(&gl); m.quad([[-1., -1., -1.], [7., -1., -1.], [7., 5., -1.], [-1., 5., -1.]], 0x6040A0FF); m.upload(); cam.look([0.3, 0.3, 1.], [0., 1., 0.]);
+    win.target().bind(); gl.clear(0xFFFFFFFF); v.draw(&cam); l.draw(&cam); m.draw(&cam); save(win, "labels"); gl.check("labels, lines, mesh");
+}
+
+fn compute(win: &Window) { if !win.gl.has_compute() { println!("compute: NOT TESTED, no OpenGL 4.3 here"); return; }
+    let gl = &win.gl; let s = Shader::compute(gl, "layout(local_size_x=32) in; layout(rgba32f,binding=0) uniform image2D P; void main(){ ivec2 i=ivec2(gl_GlobalInvocationID.xy); vec4 p=imageLoad(P,i); imageStore(P,i,p*2.+vec4(0,0,0,1)); }"); let mut a = gpu::Array4::new(gl, 3000); a.upload(&(0..3000).map(|i| [i as f32, 0., 0., 0.]).collect::<Vec<_>>()); s.dispatch(&[&a.tex], [32, a.tex.h as u32, 1]); let r = a.read(); let bad = r.iter().enumerate().filter(|(i, v)| **v != [2. * *i as f32, 0., 0., 1.]).count(); println!("compute: {} values, {bad} wrong", r.len()); assert_eq!((r.len(), bad), (3000, 0)); }

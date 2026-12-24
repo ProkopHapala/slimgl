@@ -1,0 +1,5 @@
+target/
+out/
+*.ppm
+debug/
+Cargo.lock

@@ -1,0 +1,31 @@
+//! slimgl: tiny OpenGL 3.3 graphics + GUI library for scientific visualization. System SDL2, no Rust dependencies.
+//!
+//! Layers, each depending only on those above it:
+//! - [`math`]   plain-array vector helpers (`[f32;3]`, quaternion `[f32;4]` = x,y,z,w, column-major `[f32;16]`)
+//! - [`sys`]    SDL2 window, events, clipboard
+//! - [`gpu`]    GL loader, shader, instance buffer, texture, render target, timer, optional compute, PNG
+//! - [`draw`]   2D primitives and text (`DrawList`), stored on the GPU as `Batch` (the modern display list)
+//! - [`gui`]    retained widgets with an explicit cache flag per node
+//! - [`view3d`] camera, `GraphView` (spheres, sticks, labels, arrows sharing one position texture), lines, meshes, picking
+//!
+//! All public functions take plain slices. `#[repr(C)]` vectors of the same layout (e.g. `numtypes::Vec4f`) can be passed with
+//! `bytemuck::cast_slice` at no cost. Colours are `0xAARRGGBB`; use [`rgb`] for an opaque `0xRRGGBB`.
+pub mod math;
+pub mod sys;
+pub mod gpu;
+pub mod draw;
+pub mod gui;
+pub mod view3d;
+
+pub use draw::{Batch, Draw2, DrawList};
+pub use gpu::{Gl, Shader, Target, Tex, VBuf};
+pub use gui::{Cache, Ev, Gui, Id};
+pub use sys::{Event, Window};
+pub use view3d::{Camera, GraphView, Lines, Mesh, PointStyle, Stick};
+
+/// Opaque colour from `0xRRGGBB`.
+#[inline(always)] pub const fn rgb(c: u32) -> u32 { c | 0xFF00_0000 }
+/// Replace alpha (0-255).
+#[inline(always)] pub const fn alpha(c: u32, a: u32) -> u32 { (c & 0x00FF_FFFF) | (a << 24) }
+/// Colour from floats in 0..1. Values outside are saturated, as in any 8-bit colour.
+#[inline(always)] pub fn rgbf(r: f32, g: f32, b: f32) -> u32 { let f = |x: f32| (x.clamp(0., 1.) * 255. + 0.5) as u32; 0xFF00_0000 | f(r) << 16 | f(g) << 8 | f(b) }

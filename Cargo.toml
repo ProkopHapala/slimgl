@@ -1,0 +1,27 @@
+[package]
+name = "slimgl"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Tiny OpenGL 3.3 graphics + GUI library for scientific visualization: ray-traced spheres and sticks, SDF text, cached retained GUI. Needs only system SDL2."
+license = "MIT"
+readme = "README.md"
+keywords = ["opengl", "gui", "visualization", "molecule", "sdl2"]
+categories = ["graphics", "gui", "science", "visualization"]
+include = ["src/**", "examples/**", "README.md", "LICENSE"]
+# repository = "..."   # TODO fill in before publishing
+
+[dependencies]   # none, on purpose. See DESIGN.md section 2 before adding one.
+
+[[test]]
+name = "checks"
+harness = false
+
+[workspace]
+exclude = ["probes"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
