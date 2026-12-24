@@ -6,7 +6,7 @@ use std::rc::Rc;
 fn main() {
     let (w, h) = (640, 480); let mut win = Window::offscreen(w, h, 1); println!("GL {}.{} {}  compute: {}", win.gl.version.0, win.gl.version.1, win.gl.renderer, win.gl.has_compute());
     std::fs::create_dir_all("debug/checks").unwrap();
-    cache(&mut win); input(&mut win); scroll_and_live(&mut win); dock(&mut win); depth(&mut win); offcentre(&mut win); inside(&mut win); labels(&mut win); compute(&win); win.gl.check("end of checks"); println!("all checks passed");
+    cache(&mut win); input(&mut win); scroll_and_live(&mut win); dock(&mut win); widgets(&mut win); views(); depth(&mut win); offcentre(&mut win); inside(&mut win); labels(&mut win); compute(&win); win.gl.check("end of checks"); println!("all checks passed");
 }
 fn save(win: &Window, n: &str) { let t = win.target(); gpu::write_png(&format!("debug/checks/{n}.png"), t.w, t.h, &t.pixels()); }
 fn frame(win: &mut Window, gui: &mut Gui) -> Vec<[u8; 4]> { win.target().bind(); win.gl.clear(0xFF101418); gui.draw(); win.gl.check("gui"); win.target().pixels() }
@@ -80,6 +80,27 @@ fn dock(win: &mut Window) {
     down(&mut g, 100., 8.); mv(&mut g, 105., 10.); assert!(g.is_docked(l)); mv(&mut g, 300., 90.); assert!(!g.is_docked(l)); mv(&mut g, 310., 95.); up(&mut g, 310., 95.); let q = g.rect(l); assert_eq!((g.free_rect(), q[0], q[1], q[2]), ([0, 0, 490, 400], 210, 87, 200)); frame(win, &mut g); save(win, "dock_out");
     click(&mut g, (q[0] + q[2] - 8) as f32, (q[1] + 8) as f32, 1); assert!(g.is_docked(l)); assert_eq!(g.free_rect(), [230, 0, 260, 400]); g.show(r, false); assert_eq!(g.free_rect(), [230, 0, 410, 400]); g.handle(&Event::Resize(30, 20)); let q = g.free_rect(); assert!(q[2] >= 1 && q[3] >= 1, "{q:?}"); win.gl.check("dock");
 }
+
+/// Tabs, tooltip, separator, coloured label, progress bar, long text, Tab key.
+fn widgets(win: &mut Window) {
+    let mut g = Gui::new(&win.gl); let p = g.window("widgets", 20, 20, 240); let (tb, pg) = g.tabs(p, &["Atoms", "Bonds", "A long tab name"]); let s = g.slider(pg[0], "radius", 0.5, 0., 1.); let t = g.text(pg[0], "file", ""); let b = g.button(pg[1], "Rebuild"); g.number(pg[1], "cutoff", 1.8, 0.01); g.check(pg[1], "auto", true); g.separator(p); let w = g.colored(p, "not converged", 0xFFFF7050); let pr = g.progress(p, "relaxing"); g.set_value(pr, 0.4);
+    let sc = g.scroll(p, 60); let v: Vec<Id> = (0..12).map(|i| g.number(sc, &format!("k{i}"), i as f64, 0.1)).collect(); g.tip(b, "Find all bonds again\nfrom the distances"); g.tip(w, "largest force 0.3 eV/A"); frame(win, &mut g); let h0 = g.rect(p)[3]; frame(win, &mut g); assert_eq!(g.stats.rebuilt, 0);
+    // tabs: only the selected page is shown and reachable
+    let r = g.rect(tb); click(&mut g, r[0] as f32 + 100., r[1] as f32 + 5., 1); assert_eq!((g.events(), g.selected(tb)), (vec![Ev::Select(tb, 1)], Some(1))); assert_eq!(g.rect(p)[3], h0 + 20); let m = mid(&mut g, b); click(&mut g, m[0], m[1], 1); assert_eq!(g.events(), [Ev::Click(b)]); frame(win, &mut g); save(win, "widgets"); g.select(tb, 0); assert_eq!((g.rect(p)[3], g.events()), (h0, vec![]));
+    let m = mid(&mut g, pr); click(&mut g, m[0], m[1], 1); assert_eq!((g.value(pr), g.events()), (0.4, vec![]), "a progress bar is not for the user");
+    // tooltip: drawn on top, so nothing is rebuilt and nothing remains
+    let a = frame(win, &mut g); let m = mid(&mut g, w); g.handle(&Event::MouseMove { x: m[0], y: m[1], dx: 0., dy: 0., buttons: 0 }); assert!(g.needs_redraw()); let q = frame(win, &mut g); assert_eq!(g.stats.rebuilt, 0); save(win, "tooltip"); let n = (0..a.len()).filter(|&i| a[i] != q[i]).count(); g.handle(&Event::MouseMove { x: 600., y: 450., dx: 0., dy: 0., buttons: 0 }); let e = frame(win, &mut g); println!("tooltip: {n} pixels, {} left after the mouse moved away", (0..a.len()).filter(|&i| a[i] != e[i]).count()); assert!(n > 1000 && a == e);
+    // text longer than the box: the cursor stays visible, a click hits the character under it
+    let long = "/home/user/very/long/path/to/some/molecule/file_0123456789.xyz"; let m = mid(&mut g, t); click(&mut g, m[0], m[1], 1); g.handle(&Event::Text(long.into())); frame(win, &mut g); save(win, "long_text"); let r = g.rect(t); let c = draw::CH as i32; let f0 = 5 * c + 2; let fits = (r[2] - f0 - 4) / c; click(&mut g, (r[0] + f0 + 3 + (fits - 4) * c) as f32, m[1], 1); g.handle(&Event::Text("#".into())); press(&mut g, key::HOME); g.handle(&Event::Text(">".into())); press(&mut g, key::RETURN);
+    let e = g.events(); println!("long text: {e:?}"); let Ev::Text(_, got) = &e[0] else { panic!("{e:?}") }; let at = got.find('#').unwrap(); assert!(got.starts_with(">/home") && got.replace(['#', '>'], "") == long && got.len() - at - 1 == 4, "clicked 4 characters before the end, inserted at {at} of {}", got.len());
+    // Tab: next field, committing the typed number; back with shift; scrolls hidden fields into view; an unreadable number stays
+    let m = mid(&mut g, s); click(&mut g, m[0], m[1], 2); g.events(); g.handle(&Event::Text("0.25".into())); press(&mut g, key::TAB); g.handle(&Event::Text("x.xyz".into())); press(&mut g, key::TAB); assert_eq!(g.events(), [Ev::Value(s, 0.25), Ev::Text(t, "x.xyz".into())]);
+    for i in 0..12 { g.handle(&Event::Text(format!("{}", 100 + i))); press(&mut g, key::TAB); let a = g.rect(v[(i + 1).min(11)]); let top = g.rect(p)[1] + g.rect(p)[3] - 63; assert!(i == 11 || (a[1] >= top && a[1] + 18 <= top + 60), "field {i} not scrolled into view: {a:?}, area starts at {top}"); } let e = g.events(); assert_eq!(e.len(), 12); assert_eq!(e[11], Ev::Value(v[11], 111.));
+    g.handle(&Event::Text("oops".into())); press(&mut g, key::TAB); assert_eq!((g.value(s), g.events()), (0.25, vec![]), "Tab went around to the first field; bad text must stay there"); press(&mut g, key::ESCAPE); let m = mid(&mut g, s); click(&mut g, m[0], m[1], 2); g.handle(&Event::KeyDown { key: key::TAB, mods: 1, repeat: false }); g.handle(&Event::Text("7".into())); press(&mut g, key::RETURN); let e = g.events(); assert_eq!(e.last(), Some(&Ev::Value(v[11], 7.)), "shift+Tab from the first field goes to the last one");
+}
+
+/// Fixed views: the named axes must lie to the right and up on the screen.
+fn views() { let mut c = Camera::new(); for (v, b, r, u) in [(View::Xy, false, [1., 0., 0.], [0., 1., 0.]), (View::Xz, false, [1., 0., 0.], [0., 0., 1.]), (View::Yz, false, [0., 1., 0.], [0., 0., 1.]), (View::Xy, true, [-1., 0., 0.], [0., 1., 0.]), (View::Xz, true, [-1., 0., 0.], [0., 0., 1.]), (View::Yz, true, [0., -1., 0.], [0., 0., 1.])] { c.look([0.3, -0.5, 0.7], [0., 1., 0.]); c.view(v, b); let e = norm(sub(c.right(), r)).max(norm(sub(c.up(), u))); assert!(e < 1e-6, "{v:?} back={b}: right {:?} up {:?}", c.right(), c.up()); } println!("fixed views: 6 correct"); }
 
 /// A 3D view in a part of the window: drawing, picking and projection must agree there, and nothing may be drawn outside.
 fn offcentre(win: &mut Window) {

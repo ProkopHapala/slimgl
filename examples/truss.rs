@@ -1,7 +1,7 @@
 //! Truss dynamics: a cantilever girder under gravity and a tip load, coloured by strain (tension red, compression blue).
 //! The simulation is double precision and knows nothing about graphics; slimgl only gets slices.
 //! cargo run --release --example truss [-- --bays 40] [--shot out.png]
-//! Left: pull a node. Right: rotate. Middle: pan. Wheel: zoom. P: perspective. Space: pause.
+//! Left: pull a node. Right: rotate. Middle: pan. Wheel: zoom. P: perspective. Space: pause. 1, 2, 3: views along the axes (shift: from behind).
 use slimgl::{gui::*, math, sys, view3d::*, *};
 use std::fmt::Write;
 type D3 = [f64; 3];
@@ -30,7 +30,7 @@ fn strain_color(s: f64, max: f64) -> u32 { let f = (s / max).clamp(-1., 1.) as f
 fn main() {
     let a: Vec<String> = std::env::args().collect(); let bays: usize = a.iter().position(|s| s == "--bays").map_or(16, |i| a[i + 1].parse().expect("--bays N")); assert!(bays > 0, "--bays must be positive"); let mut tr = Truss::girder(bays); let (np, nb) = (tr.p.len(), tr.bars.len());
     let mut win = Window::from_args("slimgl: truss", 1100, 700); let gl = win.gl.clone(); let mut gui = Gui::new(&gl); let mut cam = Camera::new(); let mut view = GraphView::new(&gl, gui.font()); let mut lines = Lines::new(&gl); let mut mesh = Mesh::new(&gl);
-    let p = gui.window("Truss", 10, 10, 280); gui.dock(p, Side::Left, 290); gui.label(p, &format!("{np} nodes, {nb} girders")); let ea = gui.slider(p, "stiffness EA [kN]", 200., 20., 400.); let grav = gui.slider(p, "gravity [m/s2]", 9.81, 0., 20.); let tip = gui.slider(p, "tip load [N]", 100., -1000., 1000.); let damp = gui.slider(p, "damping", 150., 0., 400.); let smax = gui.slider(p, "colour range [%]", 1., 0.05, 5.);
+    let p = gui.window("Truss", 10, 10, 280); gui.dock(p, Side::Left, 290); gui.label(p, &format!("{np} nodes, {nb} girders")); let ea = gui.slider(p, "stiffness EA [kN]", 200., 20., 400.); let grav = gui.slider(p, "gravity [m/s2]", 9.81, 0., 20.); let tip = gui.slider(p, "tip load [N]", 100., -1000., 1000.); let damp = gui.slider(p, "damping", 150., 0., 400.); gui.tip(damp, "along the girders [N s]"); gui.separator(p); let smax = gui.slider(p, "colour range [%]", 1., 0.05, 5.);
     let run = gui.check(p, "run", true); let forces = gui.check(p, "net forces", false); let labels = gui.check(p, "node numbers", false); let plot = gui.canvas(p, 80); let info = gui.label(p, ""); let info2 = gui.label(p, ""); let table = gui.table(p, &[("girder", 9, false), ("strain %", 9, false), ("force N", 9, false)], 14);
     let radius = vec![0.09f32; np]; view.set_points(&(0..np).map(|i| [i as u32, rgb(if tr.fixed[i] { 0x303030 } else { 0x9098A0 })]).collect::<Vec<_>>()); let names: Vec<String> = (0..np).map(|i| i.to_string()).collect(); view.arrow_scale = 0.004; view.arrow_radius = 0.03;
     mesh.quad([[-0.02, -1.6, -1.6], [-0.02, 1.6, -1.6], [-0.02, 1.6, 1.6], [-0.02, -1.6, 1.6]], rgb(0xB0B4BC)); mesh.upload(); // the wall
@@ -42,7 +42,7 @@ fn main() {
             if held.is_none() && gui.handle(&e) { continue; } if cam.handle(&e, mods) { continue; }
             match e { Event::MouseDown { button: sys::LEFT, x, y, .. } => { let (ro, rd) = cam.ray(x, y); held = pick_point(&p4, 2., ro, rd).map(|(i, _)| (i, tr.p[i])); if held.is_none() { if let Some((k, _)) = pick_stick(&p4, &sticks, 4. * cam.pixel(), ro, rd) { sel = k; } } }
                 Event::MouseMove { x, y, .. } => if let Some((i, q)) = &mut held { let (ro, rd) = cam.ray(x, y); if let Some(g) = ray_plane(ro, rd, math::xyz(p4[*i]), cam.fwd()) { *q = g.map(|x| x as f64); } }
-                Event::MouseUp { .. } => held = None, Event::KeyDown { key: sys::key::SPACE, .. } => { let on = gui.checked(run); gui.set_value(run, !on as i32 as f64); } _ => {} } }
+                Event::MouseUp { .. } => held = None, Event::KeyDown { key: k @ 49..=51, mods, .. } => cam.view([View::Xy, View::Xz, View::Yz][k as usize - 49], mods & sys::key::SHIFT != 0), Event::KeyDown { key: sys::key::SPACE, .. } => { let on = gui.checked(run); gui.set_value(run, !on as i32 as f64); } _ => {} } }
         for ev in gui.events() { match ev { Ev::Check(i, on) if i == labels => view.set_labels(names.iter().enumerate().filter(|_| on).map(|(i, s)| (i, s.as_str()))), Ev::Select(_, k) => sel = k, _ => {} } }
         let k = gui.value(ea) * 1e3; let mut ek = 0.; if gui.checked(run) { for _ in 0..SUB { ek = tr.step(DT, k, gui.value(damp), gui.value(grav), gui.value(tip), held.map(|(i, q)| (i, q, 2000.))); } hist.push((tr.tip() - y0) as f32); if hist.len() > 272 { hist.remove(0); } let t = tr.p[np - 1]; trail.push(t.map(|x| x as f32)); if trail.len() > 400 { trail.remove(0); } }
         cam.viewport(gui.free_rect()); // follows the window and the edge of the docked panel

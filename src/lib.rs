@@ -21,7 +21,7 @@ pub use draw::{Batch, Draw2, DrawList};
 pub use gpu::{Gl, Shader, Target, Tex, VBuf};
 pub use gui::{Cache, Ev, Gui, Id, Side};
 pub use sys::{Event, Window};
-pub use view3d::{Camera, GraphView, Lines, Mesh, PointStyle, Stick};
+pub use view3d::{Camera, GraphView, Lines, Mesh, PointStyle, Stick, View};
 
 /// Opaque colour from `0xRRGGBB`.
 #[inline(always)] pub const fn rgb(c: u32) -> u32 { c | 0xFF00_0000 }

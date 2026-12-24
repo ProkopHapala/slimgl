@@ -13,11 +13,15 @@ pub struct Camera {
     /// Rectangle of the window the view is drawn into, see `viewport`.
     pub x: f32, pub y: f32, pub w: f32, pub h: f32, /** moves the centre of the picture sideways, in half widths, e.g. beside a floating window */ pub shift_x: f32,
 }
+/// Views along the axes, as in rusty_space_rocks: xy from +z with y up, xz from -y and yz from +x with z up.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum View { Xy, Xz, Yz }
 impl Default for Camera { fn default() -> Self { Self::new() } }
 impl Camera {
     pub fn new() -> Camera { Camera { target: [0.; 3], rot: [0., 0., 0., 1.], zoom: 10., persp: false, fov: 0.7, center: [0.; 3], radius: 10., x: 0., y: 0., w: 1., h: 1., shift_x: 0. } }
     /// View along `-dir` with `up` roughly up.
     pub fn look(&mut self, dir: V3, up: V3) { let z = unit(dir); let x = unit(cross(up, z)); let q1 = if z[2] > -0.9999 { qarc([0., 0., 1.], z) } else { [0., 1., 0., 0.] }; let x1 = qrot(q1, [1., 0., 0.]); let a = dot(cross(x1, x), z).atan2(dot(x1, x)); self.rot = qunit(qmul(qaxis(z, a), q1)); }
+    /// Look along an axis, from the other side if `back`. Keeps target, zoom and projection.
+    pub fn view(&mut self, v: View, back: bool) { let (d, up) = match v { View::Xy => ([0., 0., 1.], [0., 1., 0.]), View::Xz => ([0., -1., 0.], [0., 0., 1.]), View::Yz => ([1., 0., 0.], [0., 0., 1.]) }; self.look(mul(d, if back { -1. } else { 1. }), up); }
     /// Draw into all of a window or target of this size.
     #[track_caller] pub fn resize(&mut self, w: i32, h: i32) { self.viewport([0, 0, w, h]) }
     /// Draw into the rectangle x, y, w, h of the window, e.g. `gui.free_rect()`. `ray`, `project` and the mouse keep using window pixels.

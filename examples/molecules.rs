@@ -24,21 +24,22 @@ fn main() {
     let mut win = Window::from_args("slimgl: molecules", 1100, 700); let gl = win.gl.clone(); let mut gui = Gui::new(&gl); let mut cam = Camera::new(); let mut view = GraphView::new(&gl, gui.font()); let mut lines = Lines::new(&gl);
     println!("{}: {n} atoms, {} bonds, {} hydrogen bonds", mol.name, mol.bonds.len(), mol.hbonds.len());
     // --- GUI
-    let p = gui.window("Molecule", 10, 10, 280); gui.label(p, &mol.name); let style = gui.choice(p, "style", &["ball and stick", "space filling", "sticks", "wireframe"], 0); let lab = gui.choice(p, "labels", &["none", "element", "index", "both"], 1);
-    let ball = gui.slider(p, "ball size", 0.22, 0.05, 1.); let stick = gui.slider(p, "stick radius", 0.10, 0.02, 0.4); let wob = gui.check(p, "animate (positions only)", false); let axes = gui.check(p, "axes and box", true); let info = gui.label(p, "click an atom");
-    let table = gui.table(p, &[("i", 3, false), ("el", 2, false), ("x", 7, false), ("y", 7, false), ("z", 7, false)], 16);
+    let p = gui.window("Molecule", 10, 10, 280); gui.dock(p, Side::Left, 300); gui.colored(p, &mol.name, rgb(0xFFD080)); let (_, pages) = gui.tabs(p, &["Look", "Atoms"]); let (p, pt) = (pages[0], pages[1]); let style = gui.choice(p, "style", &["ball and stick", "space filling", "sticks", "wireframe"], 0); let lab = gui.choice(p, "labels", &["none", "element", "index", "both"], 1);
+    let ball = gui.slider(p, "ball size", 0.22, 0.05, 1.); let stick = gui.slider(p, "stick radius", 0.10, 0.02, 0.4); let wob = gui.check(p, "animate (positions only)", false); let axes = gui.check(p, "axes and box", true); gui.separator(p); let info = gui.label(p, "click an atom"); gui.tip(info, "left: select, drag atoms\nright: rotate, middle: pan, wheel: zoom\nP: perspective, 1 2 3: axis views (shift: from behind)");
+    let table = gui.table(pt, &[("i", 3, false), ("el", 2, false), ("x", 7, false), ("y", 7, false), ("z", 7, false)], 16);
     // --- scene
     let sticks: Vec<Stick> = mol.bonds.iter().map(|b| Stick { ci: rgb(mol.elem[b[0]].color), cj: rgb(mol.elem[b[1]].color), ..Stick::new(b[0], b[1], 1., 0) }).collect(); view.set_sticks(&sticks); // radius 1, scaled by the slider
-    cam.resize(win.w, win.h); cam.shift_x = 0.25; let small: Vec<[f32; 4]> = mol.p.iter().map(|a| [a[0], a[1], a[2], 0.5]).collect(); cam.fit(&small); cam.look([0.25, -0.35, 1.], [0., 1., 0.]);
+    cam.viewport(gui.free_rect()); let small: Vec<[f32; 4]> = mol.p.iter().map(|a| [a[0], a[1], a[2], 0.5]).collect(); cam.fit(&small); cam.look([0.25, -0.35, 1.], [0., 1., 0.]);
     let (mut sel, mut prev): (Option<usize>, Option<usize>) = (None, None); let mut held: Option<(usize, V3)> = None; let (mut looks, mut moved, mut t, mut mods) = (true, true, 0f32, 0u16); if win.is_offscreen() { (prev, sel) = (Some(0), Some(n / 2)); gui.set_value(wob, 0.); }
     let mut q = mol.p.clone();
     while win.pump(!gui.needs_redraw() && !looks && !moved && !gui.checked(wob)) {
-        for e in std::mem::take(&mut win.events) { if let Event::KeyDown { mods: m, .. } | Event::KeyUp { mods: m, .. } = e { mods = m; } if let Event::Resize(w, h) = e { cam.resize(w, h); }
+        for e in std::mem::take(&mut win.events) { if let Event::KeyDown { mods: m, .. } | Event::KeyUp { mods: m, .. } = e { mods = m; }
             if held.is_none() && gui.handle(&e) { continue; } if cam.handle(&e, mods) { continue; }
             match e { Event::MouseDown { button: sys::LEFT, x, y, .. } => { let (ro, rd) = cam.ray(x, y); let hit = pick_point(&q, view.point_scale.max(0.15), ro, rd); if let Some((i, _)) = hit { if sel != Some(i) { prev = sel; } sel = Some(i); let g = ray_plane(ro, rd, xyz(q[i]), cam.fwd()).unwrap(); held = Some((i, sub(xyz(q[i]), g))); gui.select(table, i); } else { (sel, prev) = (None, None); } looks = true; }
                 Event::MouseMove { x, y, .. } => if let Some((i, o)) = held { let (ro, rd) = cam.ray(x, y); if let Some(g) = ray_plane(ro, rd, xyz(mol.p[i]), cam.fwd()) { let g = add(g, o); mol.p[i][..3].copy_from_slice(&g); moved = true; } }
-                Event::MouseUp { .. } => held = None, _ => {} } }
+                Event::MouseUp { .. } => held = None, Event::KeyDown { key: k @ 49..=51, mods, .. } => cam.view([View::Xy, View::Xz, View::Yz][k as usize - 49], mods & sys::key::SHIFT != 0), _ => {} } }
         for ev in gui.events() { match ev { Ev::Select(i, k) if i == table => { if sel != Some(k) { prev = sel; } sel = Some(k); looks = true; } _ => looks = true } }
+        cam.viewport(gui.free_rect());
         if looks { looks = false; let s = gui.selected(style).unwrap(); view.point_scale = [gui.value(ball) as f32, 1., 0., 0.][s]; view.stick_scale = [gui.value(stick), 0., gui.value(stick) * 1.8, 1.][s] as f32; view.line_px = if s == 3 { 2. } else { 0. }; view.label_size = 8.;
             view.set_points(&(0..n).map(|i| [i as u32, if sel == Some(i) { rgb(0xFFF040) } else if prev == Some(i) { rgb(0x40E0F0) } else { rgb(mol.elem[i].color) }]).collect::<Vec<_>>());
             let l = gui.selected(lab).unwrap(); let txt: Vec<String> = (0..n).map(|i| match l { 0 => String::new(), 1 => mol.elem[i].s.into(), 2 => i.to_string(), _ => format!("{}{i}", mol.elem[i].s) }).collect(); view.set_labels(txt.iter().enumerate().map(|(i, s)| (i, s.as_str()))); moved = true; }

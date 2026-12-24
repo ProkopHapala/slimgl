@@ -10,13 +10,13 @@ fn main() {
     let freq = gui.slider(p, "frequency", 3., 0.5, 20.); let damp = gui.slider(p, "damping", 0.8, 0., 5.); let nmode = gui.int_slider(p, "harmonics", 3, 1, 12);
     let r = gui.row(p); let reset = gui.button(r, "Reset"); let copy = gui.button(r, "Copy to log");
     let g = gui.group(p, "Appearance"); let fill = gui.check(g, "fill under curve", true); let color = gui.choice(g, "colour", &["amber", "cyan", "green"], 0); let width = gui.number(g, "line width", 1.5, 0.02);
-    let name = gui.text(p, "title", "damped wave"); let msg = gui.label(p, "drag a slider; double-click to type");
+    let name = gui.text(p, "title", "damped wave"); gui.tip(freq, "drag the bar\ndouble-click or right-click to type\nTab: next field"); let msg = gui.label(p, "drag a slider; double-click to type");
     // --- plot: many primitives, changes rarely -> kept as an image
     let pw = gui.window("Plot (Cache::Image)", 340, 20, 460); let plot = gui.canvas(pw, 260); gui.cache(plot, Cache::Image);
     // --- table: only visible rows are ever formatted
     let tw = gui.window("Table, 100000 rows", 820, 20, 262); let table = gui.table(tw, &[("i", 6, false), ("x", 8, false), ("f(x)", 10, true)], 24); let mut user: std::collections::HashMap<usize, String> = Default::default();
     // --- lists and a scrolled group
-    let lw = gui.window("Lists", 20, 280, 300); let names: Vec<String> = ["bonds", "angles", "torsions", "inversions", "non-covalent", "surface", "electrostatics", "tip"].map(String::from).to_vec(); let rf: Vec<&str> = names.iter().map(|s| s.as_str()).collect(); let list = gui.list(lw, &rf, 5, true); gui.select(list, 0); gui.select(list, 3);
+    let lw = gui.window("Lists", 20, 300, 300); gui.dock(lw, Side::Bottom, 240); gui.set_docked(lw, false); /* the button in its title docks it */ let names: Vec<String> = ["bonds", "angles", "torsions", "inversions", "non-covalent", "surface", "electrostatics", "tip"].map(String::from).to_vec(); let rf: Vec<&str> = names.iter().map(|s| s.as_str()).collect(); let list = gui.list(lw, &rf, 5, true); gui.select(list, 0); gui.select(list, 3);
     let sc = gui.scroll(lw, 120); for i in 0..60 { gui.slider(sc, &format!("coef_{i:02}"), (i as f64 * 0.7).sin(), -1., 1.); }
     let sw = gui.window("Status (Cache::Live)", 340, 330, 460); let stat = gui.label(sw, ""); let log = gui.label(sw, "log:"); gui.cache(stat, Cache::Live);
     let mut dirty = true; let f = |g: &Gui, x: f64| (1..=g.value(nmode) as usize).map(|k| (x * g.value(freq) * k as f64).sin() / k as f64).sum::<f64>() * (-x * g.value(damp)).exp();

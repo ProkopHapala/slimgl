@@ -264,7 +264,7 @@ Labels, buttons, checkboxes and selectable rows are common too, and are `Item` f
 
 Like the C++: **one `Item` struct** is a label, button, slider, number, checkbox or text box, depending on its flags `BUTTON | SLIDER | DRAG | TEXT | CHECK | INT | READONLY`. Only containers and lists are separate kinds.
 
-Others: windows and `group` (nested, collapsible), `row`, `scroll`, `choice` (drop-down), `list` (also as check list), `table`, `canvas` (free drawing: plots, 2D editors), `picture` (an offscreen 3D view or thumbnail).
+Others: `tabs` (one group per tab), windows and `group` (nested, collapsible), `row`, `scroll`, `choice` (drop-down), `list` (also as check list), `table`, `canvas` (free drawing: plots, 2D editors), `picture` (an offscreen 3D view or thumbnail).
 
 - **Tables are virtual:** the application calls `fill_table(id, nrow, |row, col, out| ..)` every frame and only the visible cells are formatted. 100,000 rows cost the same as 20, no data are copied into the GUI, and nothing is rebuilt unless a visible cell changed.
 - **Bad input is refused, not repaired:** an unreadable or out-of-range number stays open and turns red on Enter. Clicking elsewhere drops it and keeps the old value.
@@ -272,7 +272,7 @@ Others: windows and `group` (nested, collapsible), `row`, `scroll`, `choice` (dr
 - **No callbacks into app state.** Interaction returns events: `for ev in gui.events() { match ev { Ev::Value(id, v) => .. } }`. This avoids Rust borrowing problems; C++ used `std::function`.
 - **Layout:** stack in rows or columns using multiples of the character size. Monospace font, so text width = number of characters. No constraint solver.
 - **Docking:** `gui.dock(window, Side::Left, 280)`; the sides are chosen by the program. The user can drag the edge, collapse it to a strip, pull it out by the title and put it back with the title button. No free drag-and-drop docking, splitting or tabs (decided 2026-12-24). `gui.free_rect()` is what remains for the 3D view: `cam.viewport(gui.free_rect())`.
-- **Text editing:** single line, printable ASCII, cursor, selection, copy/paste. Other characters show as `?`. Accented letters or Greek need a larger atlas plus a character lookup. Text longer than its box is cut, not scrolled.
+- **Text editing:** single line, printable ASCII, cursor, selection, copy/paste. Other characters show as `?`. Accented letters or Greek need a larger atlas plus a character lookup. Text longer than its box scrolls with the cursor. Tab and Shift+Tab go to the next field of the window (not between table cells) and scroll it into view.
 - **Redraw on demand:** sleep in `SDL_WaitEvent` unless something is dirty or the simulation runs.
 
 ## 8. Font
@@ -300,7 +300,7 @@ Done and checked by `tests/checks.rs` on Intel and NVIDIA, on GL 4.6 and with th
 
 What comes next is in [ToDo.md](ToDo.md).
 
-Known gaps: no antialiasing of sphere and stick outlines; cached GUI images are always opaque; no high-DPI scaling (`CH`, `ROW` are constants); one window per program tested; Windows, macOS and WASM not tried; several translucent meshes are not sorted; the GUI has no keyboard navigation between widgets.
+Known gaps: no antialiasing of sphere and stick outlines; cached GUI images are always opaque; no high-DPI scaling (`CH`, `ROW` are constants); one window per program tested; Windows, macOS and WASM not tried; several translucent meshes are not sorted; the keyboard reaches only text and number fields (Tab), not buttons or lists.
 
 **Budget:** full GUI + 3D app below 1.5 MB before domain code (now 0.65), clean build below 15 s (now 4.3 s with all examples).
 
