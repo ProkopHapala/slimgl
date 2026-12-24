@@ -39,5 +39,6 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 | `src/gui.rs` | widgets, layout, caching, input |
 | `src/view3d.rs` | `Camera`, `GraphView`, `Lines`, `Mesh`, picking |
 | `src/field.rs` | `Field`: heatmap, contours, surface; colour ramps |
+| `src/gizmo.rs` | move, turn, scale handles |
 | `src/files.rs` | file dialog made of ordinary widgets |
 | `src/font.bin` | made by `probes/fontgen/sdf.py` |

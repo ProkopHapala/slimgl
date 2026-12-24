@@ -50,6 +50,10 @@ impl Camera {
     pub fn ray(&self, x: f32, y: f32) -> (V3, V3) { let (x, y) = (x - self.x, y - self.y); let (nx, ny) = ((2. * x / self.w - 1. - self.shift_x) * self.w / self.h * self.zoom, (1. - 2. * y / self.h) * self.zoom); let o = madd(madd(self.eye(), self.right(), nx), self.up(), ny); if self.persp { (self.eye(), unit(sub(madd(o, self.fwd(), self.dist()), self.eye()))) } else { (o, self.fwd()) } }
     /// Window pixel and depth (0..1) of a world point; `None` when behind the eye.
     pub fn project(&self, p: V3) -> Option<V3> { let c = mvec(&self.view_proj(), [p[0], p[1], p[2], 1.]); (c[3] > 0.).then(|| [self.x + (c[0] / c[3] + 1.) * 0.5 * self.w, self.y + (1. - c[1] / c[3]) * 0.5 * self.h, c[2] / c[3] * 0.5 + 0.5]) }
+    /// Size of one pixel in world units at the depth of `p`.
+    pub fn pixel_at(&self, p: V3) -> f32 { if self.persp { self.pixel() * (dot(sub(p, self.eye()), self.fwd()) / self.dist()).max(1e-6) } else { self.pixel() } }
+    /// Fly: turn the head by angles (right, up; `up` = vertical axis of the world) and move the eye by `step` (right, up, forward). Use with `persp`.
+    pub fn fly(&mut self, step: V3, turn: [f32; 2], up: V3) { let e = self.eye(); self.rot = qunit(qmul(qaxis(up, -turn[0]), qmul(self.rot, qaxis([1., 0., 0.], turn[1])))); let e = madd(madd(madd(e, self.right(), step[0]), self.up(), step[1]), self.fwd(), step[2]); self.target = madd(e, self.fwd(), self.dist()); }
     /// Size of one pixel in world units at the target.
     pub fn pixel(&self) -> f32 { 2. * self.zoom / self.h }
     /// Rotate as if grabbing a sphere in the middle of the view.
@@ -99,10 +103,10 @@ void main(){ vec3 rd=dirTo(wp), ba=B-A; float ra=R.x,rb=R.y,m0=dot(ba,ba); vec3 
 // Soft outlines: the solid pass stops half a pixel (uniform Sm) inside the exact silhouette; then a fringe of falling coverage, up to half a
 // pixel outside, is blended over everything solid, without writing depth. The fringe also reaches 1 px further in, below the solid part: no gaps.
 // Only edges are drawn, so it is much cheaper than multisampling (DESIGN.md 5.2). End caps of sticks stay hard.
-const PT_SV: &str = "layout(location=0) in uvec2 a; uniform float Rs; out vec3 wp; out vec2 q; flat out vec4 c; flat out vec4 col;
+const PT_SV: &str = "layout(location=0) in uvec2 a; uniform float Rs,Ow; out vec3 wp; out vec2 q; flat out vec4 c; flat out vec4 col;
 void main(){ c=at(P,int(a.x)); c.w*=Rs; col=unpack(a.y); vec3 d=dirTo(c.xyz); float s=c.w; if(Vp.z>.5){ float l=length(c.xyz-Eye); s=l>c.w*1.0001?s*l/sqrt(l*l-c.w*c.w):0.; }
-  float k=s*pxw(VP*vec4(c.xyz,1)); if(k<=0.){ gl_Position=vec4(2,2,2,1); return; } col.a*=min(k,1.); q=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*(1.+1./k); vec3 u=normalize(cross(d,abs(dot(d,Up))<.99?Up:Rt)), v=cross(u,d); wp=c.xyz+(u*q.x+v*q.y)*s; gl_Position=VP*vec4(wp,1); }";
-const PT_SF: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; out vec4 o; void main(){ float d=rimd(q), a=min(.5-d,1.); if(d<-1.5||a<=0.) discard; o=vec4(col.rgb*shade(normalize(wp-c.xyz)),col.a*a); }";
+  float k=s*pxw(VP*vec4(c.xyz,1)); if(k<=0.){ gl_Position=vec4(2,2,2,1); return; } if(Ow<=0.) col.a*=min(k,1.); q=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*(1.+(1.+Ow)/k); vec3 u=normalize(cross(d,abs(dot(d,Up))<.99?Up:Rt)), v=cross(u,d); wp=c.xyz+(u*q.x+v*q.y)*s; gl_Position=VP*vec4(wp,1); }";
+const PT_SF: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; uniform float Ow; out vec4 o; void main(){ float d=rimd(q), a=min(.5-d,1.); if(Ow>0.){ a=clamp(Ow+.5-d,0.,1.); if(d<-.5||a<=0.) discard; o=vec4(col.rgb,col.a*a); return; } if(d<-1.5||a<=0.) discard; o=vec4(col.rgb*shade(normalize(wp-c.xyz)),col.a*a); }";
 // Both silhouette lines of a capped cone. Contact angle f from the direction v towards the eye: cos f = (r - tan(slope) t.x)/|t_perp|, without r in orthographic projection.
 const STK_S: &str = "out float e,t; out vec3 n; flat out vec4 ca,cb; bool rim(vec3 p,float r,vec3 x,float tb,float side,out vec3 q,out vec3 m){ vec3 T=Vp.z>.5?Eye-p:-Fwd; float tx=dot(T,x); vec3 v=T-x*tx; float D=length(v), c=((Vp.z>.5?r:0.)-tb*tx)/max(D,1e-9); if(D<1e-6||abs(c)>=1.) return false; v/=D; vec3 o=v*c+cross(x,v)*side*sqrt(1.-c*c); q=p+o*r; m=normalize(o+x*tb); return true; }
 void box(vec3 a,vec3 b,float ra,float rb){ gl_Position=vec4(2,2,2,1); int i=gl_VertexID, k=i<5?min(i,3):max(i,6)-6; float side=i<5?-1.:1., l=length(b-a); if(l<1e-9) return; vec3 x=(b-a)/l,A,B,na,nb; float tb=(ra-rb)/l; if(!rim(a,ra,x,tb,side,A,na)||!rim(b,rb,x,tb,side,B,nb)) return;
@@ -134,7 +138,7 @@ impl Stick { pub fn new(i: usize, j: usize, r: f32, c: u32) -> Stick { Stick { i
 /// Points with sticks, labels and arrows that follow them: molecule, truss, particle system, graph.
 /// Change what is drawn through the public fields; call the `set_*` functions only when that data changes.
 pub struct GraphView {
-    gl: Rc<Gl>, /** positions xyz + radius; a compute shader may write to it directly */ pub pos: Array4, vec: Array4, pts: VBuf, stk: VBuf, lab: VBuf, none: Empty, font: Rc<Tex>, stage: Vec<[f32; 4]>,
+    gl: Rc<Gl>, /** positions xyz + radius; a compute shader may write to it directly */ pub pos: Array4, vec: Array4, pts: VBuf, stk: VBuf, lab: VBuf, sel: VBuf, /** width in pixels of the outline of selected points */ pub outline: f32, none: Empty, font: Rc<Tex>, stage: Vec<[f32; 4]>,
     sph: Shader, glow: Shader, stick: Shader, flat: Shader, label: Shader, arrow: Shader, sph_s: Shader, stick_s: Shader, arrow_s: Shader,
     /// Antialiased outlines of spheres, sticks and arrows. Draw other solid objects before this view, or they cover the soft edges.
     pub smooth: bool,
@@ -147,7 +151,7 @@ pub struct GraphView {
 impl GraphView {
     pub fn new(gl: &Rc<Gl>, font: &Rc<Tex>) -> GraphView {
         let sh = |v: &[&str], f: &[&str]| Shader::new(gl, &format!("{COM}{POS}{}", v.concat()), &format!("{COM}{}", f.concat()));
-        GraphView { gl: gl.clone(), pos: Array4::new(gl, 1), vec: Array4::new(gl, 1), pts: VBuf::new(gl, &[Attr::U(2)], true), stk: VBuf::new(gl, &[Attr::U(4), Attr::F(2)], true), lab: VBuf::new(gl, &[Attr::U(4)], true), none: Empty::new(gl), font: font.clone(), stage: vec![],
+        GraphView { gl: gl.clone(), pos: Array4::new(gl, 1), vec: Array4::new(gl, 1), pts: VBuf::new(gl, &[Attr::U(2)], true), stk: VBuf::new(gl, &[Attr::U(4), Attr::F(2)], true), lab: VBuf::new(gl, &[Attr::U(4)], true), sel: VBuf::new(gl, &[Attr::U(2)], true), outline: 3., none: Empty::new(gl), font: font.clone(), stage: vec![],
             sph: sh(&[PT_V], &[RIMD, DEPTH, SPH_F]), glow: sh(&[PT_V], &[GLOW_F]), stick: sh(&[ST_OUT, PXW, BOX, STK_V], &[DEPTH, STK_F]), arrow: sh(&[ST_OUT, PXW, BOX, ARW_V], &[DEPTH, STK_F]), flat: sh(&[SEG_BODY, FLT_V], &[LIN_F]), label: sh(&[LAB_V], &[LAB_F]), sph_s: sh(&[PXW, PT_SV], &[RIMD, PT_SF]), stick_s: sh(&[PXW, STK_S, STK_V], &[STK_SF]), arrow_s: sh(&[PXW, STK_S, ARW_V], &[STK_SF]), smooth: true,
             style: PointStyle::Sphere, point_scale: 1., stick_scale: 1., line_px: 0., label_size: 8., label_px: true, label_offset: [0.; 2], label_color: 0xFF000000, arrow_scale: 1., arrow_radius: 0.05, arrow_color: 0xFF20A020 }
     }
@@ -157,6 +161,8 @@ impl GraphView {
     pub fn set_pos_f64(&mut self, p: &[[f64; 3]], radius: &[f32], origin: [f64; 3]) { assert_eq!(p.len(), radius.len(), "set_pos_f64: {} positions, {} radii", p.len(), radius.len()); self.stage.clear(); self.stage.extend(p.iter().zip(radius).map(|(a, &r)| [(a[0] - origin[0]) as f32, (a[1] - origin[1]) as f32, (a[2] - origin[2]) as f32, r])); self.pos.upload(&self.stage) }
     /// Which points to draw and their colour.
     pub fn set_points(&mut self, idx_color: &[[u32; 2]]) { self.pts.upload(idx_color) }
+    /// Points drawn with an outline in a colour, e.g. a selection.
+    pub fn set_outlined(&mut self, idx_color: &[[u32; 2]]) { self.sel.upload(idx_color) }
     pub fn set_sticks(&mut self, s: &[Stick]) { self.stk.upload(s) }
     /// Text attached to points, centred on them.
     pub fn set_labels<'a>(&mut self, l: impl IntoIterator<Item = (usize, &'a str)>) { let mut v: Vec<[u32; 4]> = vec![]; for (i, s) in l { let n = s.chars().count() as u32; v.extend(s.chars().enumerate().filter(|c| c.1 != ' ').map(|(k, c)| [i as u32, if (' '..='~').contains(&c) { c as u32 } else { b'?' as u32 }, k as u32, n])); } self.lab.upload(&v) }
@@ -165,7 +171,7 @@ impl GraphView {
     fn check(&self) { // an index beyond the positions would read stale memory and draw nonsense without any error
         let m = [("points", self.pts.n), ("sticks", self.stk.n)]; assert!(self.pos.n > 0 || m.iter().all(|x| x.1 == 0), "GraphView: {m:?} set but there are no positions"); assert!(self.vec.n == 0 || self.vec.n == self.pos.n, "GraphView: {} arrows for {} positions", self.vec.n, self.pos.n); }
     pub fn draw(&self, cam: &Camera) {
-        self.check(); let g = &self.gl; let bind = |s: &Shader| { cam.set(g, s); s.i("P", 1).i("Q", 2).i("T", 0).f("Rs", 1.).f("Sm", if self.smooth { 0.5 } else { 0. }); }; self.pos.tex.bind(1); self.vec.tex.bind(2); self.font.bind(0);
+        self.check(); let g = &self.gl; let bind = |s: &Shader| { cam.set(g, s); s.i("P", 1).i("Q", 2).i("T", 0).f("Rs", 1.).f("Sm", if self.smooth { 0.5 } else { 0. }).f("Ow", 0.); }; self.pos.tex.bind(1); self.vec.tex.bind(2); self.font.bind(0);
         // Solid things first: antialiased lines write depth at their soft edges too and would cut gaps into anything drawn later behind them.
         let glow = self.style == PointStyle::Glow; let points = || if self.point_scale > 0. { let s = if glow { &self.glow } else { &self.sph }; g.state(true, !glow, if glow { Blend::Add } else { Blend::Off }, false); bind(s); s.f("Rs", self.point_scale); self.pts.strips(4); };
         if !glow { points(); }
@@ -175,6 +181,7 @@ impl GraphView {
             if !glow && self.point_scale > 0. { bind(&self.sph_s); self.sph_s.f("Rs", self.point_scale); self.pts.strips(4); }
             if self.stick_scale > 0. && self.line_px <= 0. { bind(&self.stick_s); self.stick_s.f("Rs", self.stick_scale); self.stk.strips(10); }
             if self.vec.n > 0 { bind(&self.arrow_s); self.arrow_s.v4("Ar", [self.arrow_scale, self.arrow_radius, 0., 0.]).v4("Ac", unpack(self.arrow_color)); self.none.strips(10, 2 * self.vec.n); } }
+        if self.sel.n > 0 && self.point_scale > 0. { g.state(true, false, Blend::Alpha, false); bind(&self.sph_s); self.sph_s.f("Rs", self.point_scale).f("Ow", self.outline); self.sel.strips(4); }
         if glow { points(); }
         if self.lab.n > 0 { g.state(true, false, Blend::Alpha, false); bind(&self.label); self.label.f("Rs", self.point_scale).v4("Lb", [self.label_size, self.label_px as i32 as f32, self.label_offset[0], self.label_offset[1]]).v4("Lc", unpack(self.label_color)); self.lab.strips(4); }
     }
@@ -185,37 +192,71 @@ pub(crate) fn unpack(c: u32) -> [f32; 4] { [16, 8, 0, 24].map(|s| (c >> s & 255)
 unsafe impl Pod for Seg {}
 /// Free lines with a width in pixels: axes, boxes, trajectories, ropes. Record, `upload` once, draw many times.
 /// Draw them after solid objects: they are hidden by what is in front, but do not write depth themselves (soft edges would cut gaps).
-pub struct Lines { gl: Rc<Gl>, sh: Shader, buf: VBuf, seg: Vec<Seg> }
+pub struct Lines { /** not hidden by anything, for gizmos */ pub on_top: bool, gl: Rc<Gl>, sh: Shader, buf: VBuf, seg: Vec<Seg> }
 impl Lines {
-    pub fn new(gl: &Rc<Gl>) -> Lines { Lines { gl: gl.clone(), sh: Shader::new(gl, &format!("{COM}{SEG_BODY}{LIN_V}"), LIN_F), buf: VBuf::new(gl, &[Attr::F(3), Attr::F(3), Attr::F(1), Attr::U(1)], true), seg: vec![] } }
+    pub fn new(gl: &Rc<Gl>) -> Lines { Lines { on_top: false, gl: gl.clone(), sh: Shader::new(gl, &format!("{COM}{SEG_BODY}{LIN_V}"), LIN_F), buf: VBuf::new(gl, &[Attr::F(3), Attr::F(3), Attr::F(1), Attr::U(1)], true), seg: vec![] } }
     pub fn clear(&mut self) { self.seg.clear() }
     pub fn line(&mut self, a: V3, b: V3, w: f32, c: u32) { self.seg.push(Seg { a, b, w, c }) }
     pub fn dashed(&mut self, a: V3, b: V3, n: usize, w: f32, c: u32) { let d = sub(b, a); for i in 0..n { let t = |k: f32| (i as f32 + k) / n as f32; self.line(madd(a, d, t(0.2)), madd(a, d, t(0.8)), w, c); } }
     pub fn polyline(&mut self, p: &[V3], w: f32, c: u32) { for s in p.windows(2) { self.line(s[0], s[1], w, c); } }
+    /// Polyline fading from invisible at the first point to `c` at the last.
+    pub fn trail(&mut self, p: &[V3], w: f32, c: u32) { let n = p.len() as f32; for (i, s) in p.windows(2).enumerate() { self.line(s[0], s[1], w, (c & 0xFFFFFF) | (((c >> 24) as f32 * (i as f32 + 1.) / n) as u32) << 24); } }
+    /// Circle around `o` with axis `n`.
+    pub fn ring(&mut self, o: V3, n: V3, r: f32, w: f32, c: u32) { let z = unit(n); let x = unit(cross(z, if z[2].abs() < 0.8 { [0., 0., 1.] } else { [1., 0., 0.] })); let y = cross(z, x); let p: Vec<V3> = (0..=64).map(|i| { let (s, k) = (i as f32 * std::f32::consts::TAU / 64.).sin_cos(); madd(madd(o, x, r * k), y, r * s) }).collect(); self.polyline(&p, w, c); }
     /// x red, y green, z blue.
     pub fn axes(&mut self, o: V3, l: f32, w: f32) { for (k, c) in [0xFFE03030, 0xFF30B030, 0xFF4060F0].into_iter().enumerate() { let mut e = o; e[k] += l; self.line(o, e, w, c); } }
     pub fn aabb(&mut self, lo: V3, hi: V3, w: f32, c: u32) { let p = |i: usize| -> V3 { std::array::from_fn(|k| if i >> k & 1 != 0 { hi[k] } else { lo[k] }) }; for i in 0..8 { for k in 0..3 { if i >> k & 1 == 0 { self.line(p(i), p(i | 1 << k), w, c); } } } }
     /// Grid in the plane through `o` spanned by `u`, `v`, reaching `n` cells each way.
     pub fn grid(&mut self, o: V3, u: V3, v: V3, n: i32, w: f32, c: u32) { let m = n as f32; for i in -n..=n { let i = i as f32; for (a, b) in [(u, v), (v, u)] { let p = madd(o, a, i); self.line(madd(p, b, -m), madd(p, b, m), w, c); } } }
     pub fn upload(&mut self) { self.buf.upload(&self.seg) }
-    pub fn draw(&self, cam: &Camera) { self.gl.state(true, false, Blend::Alpha, false); cam.set(&self.gl, &self.sh); self.buf.strips(4); }
+    pub fn draw(&self, cam: &Camera) { self.gl.state(!self.on_top, false, Blend::Alpha, false); cam.set(&self.gl, &self.sh); self.buf.strips(4); }
 }
 
 #[repr(C)] #[derive(Clone, Copy)] struct Vert { p: V3, n: V3, c: u32 }
 unsafe impl Pod for Vert {}
 /// Lit triangles (surfaces, plates, isosurfaces), two-sided. Translucent if any colour has alpha < 255; draw those last.
-pub struct Mesh { gl: Rc<Gl>, sh: Shader, buf: VBuf, v: Vec<Vert>, translucent: bool, /** model to world */ pub model: M4 }
+pub struct Mesh { gl: Rc<Gl>, none: Array4, sh: Shader, buf: VBuf, v: Vec<Vert>, translucent: bool, /** model to world */ pub model: M4 }
 impl Mesh {
-    pub fn new(gl: &Rc<Gl>) -> Mesh { let v = format!("{COM}layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in uint c; uniform mat4 M; out vec3 N,W; out vec4 col; void main(){{ vec4 w=M*vec4(p,1); W=w.xyz; N=mat3(M)*n; col=unpack(c); gl_Position=VP*w; }}"); let f = format!("{COM}in vec3 N,W; in vec4 col; out vec4 o; void main(){{ vec3 n=normalize(N); if(dot(n,dirTo(W))>0.) n=-n; o=vec4(col.rgb*shade(n),col.a); }}");
-        Mesh { gl: gl.clone(), sh: Shader::new(gl, &v, &f), buf: VBuf::new(gl, &[Attr::F(3), Attr::F(3), Attr::U(1)], false), v: vec![], translucent: false, model: M4_ID } }
+    pub fn new(gl: &Rc<Gl>) -> Mesh { let v = format!("{COM}layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in uint c; uniform mat4 M; uniform sampler2D I; uniform float Im; out vec3 N,W; out vec4 col; vec3 rot(vec4 q,vec3 v){{ vec3 t=2.*cross(q.xyz,v); return v+q.w*t+cross(q.xyz,t); }}
+void main(){{ vec4 w=M*vec4(p,1); N=mat3(M)*n; if(Im>.5){{ int i=gl_InstanceID*2; vec4 a=texelFetch(I,ivec2(i&1023,i>>10),0), q=texelFetch(I,ivec2((i&1023)+1,i>>10),0); w.xyz=a.xyz+rot(q,w.xyz)*a.w; N=rot(q,N); }} W=w.xyz; col=unpack(c); gl_Position=VP*w; }}"); let f = format!("{COM}in vec3 N,W; in vec4 col; out vec4 o; void main(){{ vec3 n=normalize(N); if(dot(n,dirTo(W))>0.) n=-n; o=vec4(col.rgb*shade(n),col.a); }}");
+        Mesh { gl: gl.clone(), none: Array4::new(gl, 1), sh: Shader::new(gl, &v, &f), buf: VBuf::new(gl, &[Attr::F(3), Attr::F(3), Attr::U(1)], false), v: vec![], translucent: false, model: M4_ID } }
     pub fn clear(&mut self) { self.v.clear(); self.translucent = false; }
     /// Triangle with a normal and colour per vertex.
     pub fn tri_n(&mut self, p: [V3; 3], n: [V3; 3], c: [u32; 3]) { for k in 0..3 { self.translucent |= c[k] >> 24 < 255; self.v.push(Vert { p: p[k], n: n[k], c: c[k] }); } }
     /// Flat triangle. Degenerate triangles have no normal and are skipped: they cover no pixels.
     pub fn tri(&mut self, p: [V3; 3], c: u32) { let n = cross(sub(p[1], p[0]), sub(p[2], p[0])); if norm(n) > 0. { self.tri_n(p, [unit(n); 3], [c; 3]) } }
+    /// Surface of revolution around the axis `a` -> `b`: `profile` holds (position along the axis 0..1, radius). Cylinder, cone, capsule, disc, nozzle.
+    pub fn lathe(&mut self, a: V3, b: V3, profile: &[[f32; 2]], n: usize, c: u32) { let d = sub(b, a); let l = norm(d); let z = unit(d); let x = unit(cross(z, if z[2].abs() < 0.8 { [0., 0., 1.] } else { [1., 0., 0.] })); let y = cross(z, x); let dir = |i: usize| { let (s, k) = (i as f32 * std::f32::consts::TAU / n as f32).sin_cos(); add(mul(x, k), mul(y, s)) };
+        for s in profile.windows(2) { let ([t0, r0], [t1, r1]) = (s[0], s[1]); let e = [r1 - r0, (t1 - t0) * l]; let m = e[0].hypot(e[1]); if m == 0. { continue; } for i in 0..n { let (u, v) = (dir(i), dir(i + 1)); let p = |t: f32, r: f32, u: V3| madd(madd(a, d, t), u, r); let q = |u: V3| add(mul(u, e[1] / m), mul(z, -e[0] / m)); let (nu, nv) = (q(u), q(v)); if r0 > 0. { self.tri_n([p(t0, r0, u), p(t0, r0, v), p(t1, r1, v)], [nu, nv, nv], [c; 3]); } if r1 > 0. { self.tri_n([p(t0, r0, u), p(t1, r1, v), p(t1, r1, u)], [nu, nv, nu], [c; 3]); } } } }
+    /// Surface where the values `f` on an `n[0]` x `n[1]` x `n[2]` grid (x fastest, first point at `o`, spacing `h`) cross `level`. Marching tetrahedra: no tables, no holes; normals from the gradient.
+    #[track_caller] pub fn iso(&mut self, n: [usize; 3], o: V3, h: V3, f: &[f32], level: f32, color: impl Fn(V3) -> u32) {
+        assert_eq!(f.len(), n[0] * n[1] * n[2], "Mesh::iso: {} values for a {n:?} grid", f.len()); const T: [[usize; 4]; 6] = [[0, 1, 3, 7], [0, 3, 2, 7], [0, 2, 6, 7], [0, 6, 4, 7], [0, 4, 5, 7], [0, 5, 1, 7]]; let step = [1, n[0], n[0] * n[1]]; let id = |c: [usize; 3]| c[0] + n[0] * (c[1] + n[1] * c[2]);
+        let grad = |c: [usize; 3]| -> V3 { let i = id(c); std::array::from_fn(|k| { let (a, b) = (if c[k] > 0 { step[k] } else { 0 }, if c[k] + 1 < n[k] { step[k] } else { 0 }); (f[i + b] - f[i - a]) / (h[k] * ((a + b) / step[k]) as f32) }) };
+        for z in 0..n[2].saturating_sub(1) { for y in 0..n[1].saturating_sub(1) { for x in 0..n[0].saturating_sub(1) { let i0 = id([x, y, z]); let v: [f32; 8] = std::array::from_fn(|k| f[i0 + (k & 1) + (k >> 1 & 1) * step[1] + (k >> 2) * step[2]] - level); let m = v.iter().filter(|&&a| a > 0.).count(); if m == 0 || m == 8 { continue; }
+            let c = |k: usize| [x + (k & 1), y + (k >> 1 & 1), z + (k >> 2)]; let cut = |a: usize, b: usize| { let t = v[a] / (v[a] - v[b]); let (ca, cb) = (c(a), c(b)); let p: V3 = std::array::from_fn(|k| o[k] + h[k] * (ca[k] as f32 + t * (cb[k] as f32 - ca[k] as f32))); let (ga, gb) = (grad(ca), grad(cb)); (p, madd(mul(ga, 1. - t), gb, t)) };
+            for t in T { let (mut a, mut b) = ([0; 4], [0; 4]); let (mut na, mut nb) = (0, 0); for k in t { if v[k] > 0. { a[na] = k; na += 1 } else { b[nb] = k; nb += 1 } } if na == 0 || nb == 0 { continue; }
+                let (e, m) = match na { 1 => ([(0, 0), (0, 1), (0, 2), (0, 2)], 3), 3 => ([(0, 0), (1, 0), (2, 0), (2, 0)], 3), _ => ([(0, 0), (0, 1), (1, 1), (1, 0)], 4) }; let q = e.map(|(i, j)| cut(a[i], b[j]));
+                for w in 1..m - 1 { let t = [q[0], q[w], q[w + 1]]; let p = t.map(|e| e.0); let g = cross(sub(p[1], p[0]), sub(p[2], p[0])); if norm(g) == 0. { continue; } self.tri_n(p, t.map(|e| if norm(e.1) > 0. { unit(e.1) } else { unit(g) }), p.map(&color)); } } } } } }
+    /// Corners of the recorded triangles, e.g. for picking.
+    pub fn triangles(&self) -> Vec<[V3; 3]> { self.v.chunks_exact(3).map(|t| [t[0].p, t[1].p, t[2].p]).collect() }
+    pub fn len(&self) -> usize { self.v.len() / 3 }
+    pub fn is_empty(&self) -> bool { self.v.is_empty() }
     pub fn quad(&mut self, p: [V3; 4], c: u32) { self.tri([p[0], p[1], p[2]], c); self.tri([p[0], p[2], p[3]], c); }
     pub fn upload(&mut self) { self.buf.upload(&self.v) }
-    pub fn draw(&self, cam: &Camera) { self.gl.state(true, !self.translucent, if self.translucent { Blend::Alpha } else { Blend::Off }, false); cam.set(&self.gl, &self.sh); self.sh.m4("M", &self.model); self.buf.triangles(); }
+    fn bind(&self, cam: &Camera, poses: &Array4, many: bool) { self.gl.state(true, !self.translucent, if self.translucent { Blend::Alpha } else { Blend::Off }, false); poses.tex.bind(0); cam.set(&self.gl, &self.sh); self.sh.m4("M", &self.model).i("I", 0).f("Im", many as i32 as f32); }
+    pub fn draw(&self, cam: &Camera) { self.bind(cam, &self.none, false); self.buf.triangles(); }
+    /// Draw many copies. `poses` holds two entries for each: position + scale, rotation quaternion; applied after `model`.
+    #[track_caller] pub fn draw_many(&self, cam: &Camera, poses: &Array4) { assert!(poses.n % 2 == 0, "Mesh::draw_many: {} entries, need two for each copy", poses.n); self.bind(cam, poses, true); self.buf.triangles_many(poses.n / 2); }
+}
+
+/// The last `len` positions of many points as fading lines. History stays on the GPU: a new frame uploads only the new positions.
+pub struct Trails { gl: Rc<Gl>, sh: Shader, tex: Tex, none: Empty, head: usize, used: usize, pub width: f32, pub color: u32 }
+impl Trails {
+    pub fn new(gl: &Rc<Gl>, points: usize, len: usize) -> Trails { assert!(points <= 8192 && (2..=8192).contains(&len), "Trails: {points} points, {len} positions; at most 8192 each"); let v = format!("{COM}{SEG_BODY}uniform sampler2D P; uniform vec4 C; uniform ivec2 Hu; uniform float Wd; vec4 h(int i,int s){{ int m=textureSize(P,0).y; return texelFetch(P,ivec2(i,(Hu.x-s+m)%m),0); }}\nvoid main(){{ int n=textureSize(P,0).x, i=gl_InstanceID%n, s=gl_InstanceID/n; float u=float(Hu.y-1); seg(h(i,s).xyz,h(i,s+1).xyz,Wd,vec4(C.rgb,C.a*(1.-float(s)/u)),vec4(C.rgb,C.a*(1.-float(s+1)/u))); }}"); Trails { gl: gl.clone(), sh: Shader::new(gl, &v, LIN_F), tex: Tex::new::<f32>(gl, points as i32, len as i32, RGBA32F, None), none: Empty::new(gl), head: 0, used: 0, width: 1.5, color: 0xFFD08020 } }
+    /// Append the current positions, the same slice as for `GraphView::set_pos`.
+    pub fn push(&mut self, p: &[[f32; 4]]) { self.head = (self.head + 1) % self.tex.h as usize; self.used = (self.used + 1).min(self.tex.h as usize); self.tex.update(0, self.head as i32, self.tex.w, 1, p); }
+    pub fn clear(&mut self) { self.used = 0; }
+    pub fn draw(&self, cam: &Camera) { if self.used < 2 { return; } self.gl.state(true, false, Blend::Alpha, false); self.tex.bind(0); cam.set(&self.gl, &self.sh); self.sh.i("P", 0).i2("Hu", [self.head as i32, self.used as i32]).v4("C", unpack(self.color)).f("Wd", self.width); self.none.strips(4, self.tex.w as usize * (self.used - 1)); }
 }
 
 // ---- Picking on the CPU: plain loops. 100k spheres take well under a millisecond; add a tree when a measurement asks for one.
@@ -226,6 +267,10 @@ pub fn ray_sphere(ro: V3, rd: V3, c: V3, r: f32) -> Option<f32> { let p = sub(ro
 pub fn ray_segment(ro: V3, rd: V3, a: V3, b: V3) -> (f32, f32) { let (u, w) = (sub(b, a), sub(a, ro)); let (uu, ur, uw, rw) = (dot(u, u), dot(u, rd), dot(u, w), dot(rd, w)); let den = uu - ur * ur; let s = if den > 1e-9 * uu { ((ur * rw - uw) / den).clamp(0., 1.) } else { 0. }; let p = madd(a, u, s); let t = dot(sub(p, ro), rd).max(0.); (norm(sub(p, madd(ro, rd, t))), t) }
 /// Nearest sphere hit: (index, distance). Radii are multiplied by `scale`.
 pub fn pick_point(p: &[[f32; 4]], scale: f32, ro: V3, rd: V3) -> Option<(usize, f32)> { let mut best: Option<(usize, f32)> = None; for (i, a) in p.iter().enumerate() { if let Some(t) = ray_sphere(ro, rd, xyz(*a), a[3] * scale) { if best.is_none_or(|b| t < b.1) { best = Some((i, t)); } } } best }
+/// Points whose centre lies in a rectangle of the window, given by two corners.
+pub fn pick_rect(cam: &Camera, p: &[[f32; 4]], a: [f32; 2], b: [f32; 2]) -> Vec<usize> { let (x0, x1, y0, y1) = (a[0].min(b[0]), a[0].max(b[0]), a[1].min(b[1]), a[1].max(b[1])); (0..p.len()).filter(|&i| cam.project(xyz(p[i])).is_some_and(|q| q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1)).collect() }
+/// Ray against a triangle, both sides: distance.
+pub fn ray_triangle(ro: V3, rd: V3, p: [V3; 3]) -> Option<f32> { let (e, g) = (sub(p[1], p[0]), sub(p[2], p[0])); let h = cross(rd, g); let a = dot(e, h); if a.abs() < 1e-12 { return None; } let s = sub(ro, p[0]); let u = dot(s, h) / a; let q = cross(s, e); let v = dot(rd, q) / a; let t = dot(g, q) / a; (u >= 0. && v >= 0. && u + v <= 1. && t >= 0.).then_some(t) }
 /// Nearest stick within `tol` + its mean radius of the ray.
 pub fn pick_stick(p: &[[f32; 4]], s: &[Stick], tol: f32, ro: V3, rd: V3) -> Option<(usize, f32)> { let mut best: Option<(usize, f32)> = None; for (k, q) in s.iter().enumerate() { let (d, t) = ray_segment(ro, rd, xyz(p[q.i as usize]), xyz(p[q.j as usize])); if d < tol + 0.5 * (q.ri + q.rj) && best.is_none_or(|b| t < b.1) { best = Some((k, t)); } } best }
 /// Point of a ray in the plane through `p` with normal `n`; used to drag a picked atom parallel to the screen.

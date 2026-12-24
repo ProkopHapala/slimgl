@@ -119,6 +119,7 @@ impl VBuf {
     } }
     /// Draw every instance as a triangle strip of `nv` vertices.
     pub fn strips(&self, nv: i32) { if self.n > 0 { unsafe { self.gl.glBindVertexArray(self.vao); self.gl.glDrawArraysInstanced(5, 0, nv, self.n as i32); } } }
+    pub fn triangles_many(&self, k: usize) { if self.n > 0 && k > 0 { unsafe { self.gl.glBindVertexArray(self.vao); self.gl.glDrawArraysInstanced(4, 0, self.n as i32, k as i32); } } }
     pub fn triangles(&self) { if self.n > 0 { unsafe { self.gl.glBindVertexArray(self.vao); self.gl.glDrawArrays(4, 0, self.n as i32); } } }
     pub(crate) fn bind(&self) { unsafe { self.gl.glBindVertexArray(self.vao) } }
 }

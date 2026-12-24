@@ -63,18 +63,18 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 
 ## Milestone 4: 3D parts
 
-- [ ] **Gizmo**: move, rotate, scale (`EditorGizmo.h`)
-- [ ] **Rectangle selection** and highlighted selection as an outline or shell
-- [ ] **Isosurface** by marching cubes (`MarchingCubes.h`, `DrawIso.h`)
+- [ ] **Gizmo** (implemented: `Gizmo`; `examples/scene.rs`): move, rotate, scale (`EditorGizmo.h`)
+- [ ] **Rectangle selection** (implemented: `pick_rect`, `GraphView::set_outlined`) and highlighted selection as an outline or shell
+- [ ] **Isosurface** (implemented: `Mesh::iso`, by marching tetrahedra, which need no tables) by marching cubes (`MarchingCubes.h`, `DrawIso.h`)
 - [ ] **Textured surface / height field** (implemented: `Field::draw3`): surface potential (`molrender/src/surface_renderer.rs`), terrain (`boc_app/src/adapter/geo/terrain.rs`, `TerrainOGL3.h`)
-- [ ] **Indexed and instanced meshes**: one ship or tree drawn many times (`GLInstances.h`, `GLInstancedMesh.h`)
-- [ ] Capsules, cones, rings (`sc_visual/src/{solids,gizmos}.rs`), and the per-vertex ring markers
-- [ ] Trajectories with fading, and one polyline per atom from a history texture
+- [ ] **Indexed and instanced meshes** (instances implemented: `Mesh::draw_many`; indices left out until a measurement asks for them): one ship or tree drawn many times (`GLInstances.h`, `GLInstancedMesh.h`)
+- [ ] (implemented: `Mesh::lathe`, `Lines::ring`) Capsules, cones, rings (`sc_visual/src/{solids,gizmos}.rs`), and the per-vertex ring markers
+- [ ] (implemented: `Lines::trail`, `Trails`) Trajectories with fading, and one polyline per atom from a history texture
 - [ ] Molecule thumbnails: many small views in one texture (`molgui/src/gui/thumbnailer.rs`)
-- [ ] First-person / fly camera (planned in SurfMol `ARCHITECTURE.md`)
-- [ ] Far scenes: check positions from orbital mechanics (1e11 m) with `set_pos_f64` and a moving origin
+- [ ] (implemented: `Camera::fly`) First-person / fly camera (planned in SurfMol `ARCHITECTURE.md`)
+- [ ] (implemented, check `far`) Far scenes: check positions from orbital mechanics (1e11 m) with `set_pos_f64` and a moving origin
 - [ ] Ray marching of an SDF for smooth surfaces. Optional
-- [ ] Order of several translucent meshes
+- [ ] Order of several translucent meshes. Now: the program draws the far one first; triangles inside one mesh are not sorted
 - [ ] Bounding boxes or a KD-tree for picking and culling. **Only after a measurement** shows that the plain loop is too slow (`common/maps/kBoxes.h`, `FireCore/web/common_js/Buckets.js`)
 
 ## Milestone 5: GPU simulation
