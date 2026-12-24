@@ -39,16 +39,16 @@ Status: **done** = slimgl has its own version, written with this as the model. *
 | `sc_app/src/camera.rs` | camera: fit, fixed views, `screen_ray`, `world_to_screen`, tests | done: `Camera`, `Camera::view` |
 | `SurfMol/crates/libs/molgui/src/gui/trackball.rs` | quaternion trackball | done: `Camera` |
 | `sc_app/src/shell.rs`, `input.rs` | frame loop and input state | done: `Window` |
-| `rusty_space_rocks/crates/sc_visual/src/gizmos.rs`, `molgui/src/gui/gizmos.rs` | axes, crosshair, ring; duplicates of each other | partly: axes, box, grid |
+| `rusty_space_rocks/crates/sc_visual/src/gizmos.rs`, `molgui/src/gui/gizmos.rs` | axes, crosshair, ring; duplicates of each other | done: axes, box, grid, ring; no crosshair |
 | `sc_visual/src/picking.rs` | ray against sphere, segment, triangle, with tests | partly: triangle missing |
 | `sc_visual/src/solids.rs` | capsule and cone meshes | open |
 | `sc_visual/src/labels.rs` | choice of node, strain and value labels | stays there; drawn by `set_labels` |
 | `molgui/src/gui/thumbnailer.rs` | many molecule thumbnails in one image | open; first use of `picture` |
 | `molgui/src/gui/kekule_editor.rs` | 2D molecule drawing | stays in SurfMol; needs the pan and zoom canvas |
-| `blood_of_civilization/crates/boc_plot/src/{color,field,map}.rs` | colour ramps, heatmap, contours | open |
+| `blood_of_civilization/crates/boc_plot/src/{color,field,map}.rs` | colour ramps, heatmap, contours | done, new code: `src/field.rs` |
 | `blood_of_civilization/crates/boc_app/src/widgets/` | six small widgets: tab bar, colour bar, key-value grid, ... | open; shows what a large program needs |
-| `blood_of_civilization/tools/stoy/src/runner.rs` | GL render targets, ping-pong, shader reload | open; already OpenGL |
-| `learn_Rust/examples/demo06_opencl_opengl_interop` | OpenCL writing into a GL buffer | open; already OpenGL |
+| `blood_of_civilization/tools/stoy/src/runner.rs` | GL render targets, ping-pong, shader reload | done, new code: `examples/shader.rs` |
+| `learn_Rust/examples/demo06_opencl_opengl_interop` | OpenCL writing into a GL buffer | done, new code: `probes/opencl` |
 | `learn_Rust/examples/demo08_molecule_viewer` | small complete viewer, dragging with a spring | partly: `examples/molecules.rs` |
 | `learn_Rust/examples/demo02_nbody` | particles | done: `examples/particles.rs` |
 
@@ -65,20 +65,20 @@ Status: **done** = slimgl has its own version, written with this as the model. *
 | `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}` | **Main GUI reference**, newer than the FireCore copy | |
 | - `GUIPanel`, `MultiPanel`, `CheckBoxList`, `DropDownList`, `ScisorBox` | one struct for label, button, slider, text; groups; clipping | done: `Item`, `group`, `list`, `choice`, `scroll` |
 | - `TableView` + `FC/common/dataStructures/Table.h` | table over an array of structs, by offset and stride | done differently: `fill_table` asks for visible cells |
-| - `TreeView`, context menu | tree with open and closed items, files | open |
+| - `TreeView`, context menu | tree with open and closed items, files | done, new code: `src/gui.rs` |
 | - `Commander`, `CommandList` | key bindings that can be shown and changed | open |
 | - `GUIPanelWatcher`, `BoundGUI` | widgets bound to parameters | open |
 | - `GUIAbstractPanel::tryRender` | one display list per panel | done and extended: `Cache` |
-| `FC/common_SDL/SDL2OGL/EditorGizmo.h` | move, rotate, scale gizmo | open |
-| `FC/common_SDL/SDL2OGL/Console.h`, `SplineGUI.h` | console; spline editing | open |
-| `FC/common_SDL/SDL2OGL/Plot2D.{h,cpp}` | 2D plots | open |
+| `FC/common_SDL/SDL2OGL/EditorGizmo.h` | move, rotate, scale gizmo | done, new code: `src/gizmo.rs` |
+| `FC/common_SDL/SDL2OGL/Console.h`, `SplineGUI.h` | console; spline editing | console done, spline editing open |
+| `FC/common_SDL/SDL2OGL/Plot2D.{h,cpp}` | 2D plots | done, new code: `Gui::plot` |
 | `FC/common_SDL/SDL2OGL/TiledView.{h,cpp}` | large 2D map cached in tiles | open |
 | `FC/common_SDL/SDL2OGL/{Draw3D,Draw3D_Molecular,MolecularDraw}.h`, `MolGUI.h` | list of drawing functions and views really used for molecules | read as a checklist |
-| `FC/common_SDL/SDL2OGL/{MarchingCubes,DrawIso,Draw3D_Surf}.h` | isosurfaces, surfaces | open |
+| `FC/common_SDL/SDL2OGL/{MarchingCubes,DrawIso,Draw3D_Surf}.h` | isosurfaces, surfaces | done, new code: `Mesh::iso`, `Field::draw3` |
 | `SSE/common_SDL/SDL2OGL/MeshBuilder2Draw.h` | how the mesh editor draws vertices, edges, faces, selection, numbers | read as a checklist |
 | `SSE/common_SDL/SDL2OGL/SceneGraph.h` | small scene graph | idea only; not wanted in slimgl |
 | `SSE/common_SDL/SDL2OGL3/SDFFont.h` | making the distance-field font | done, with a corrected shader (DESIGN.md 9) |
-| `SSE/common_SDL/SDL2OGL3/{GLInstances,TextRendererOGL3,MeshRenderOGL3}.h` | instances, text, meshes in GL 3 | partly |
+| `SSE/common_SDL/SDL2OGL3/{GLInstances,TextRendererOGL3,MeshRenderOGL3}.h` | instances, text, meshes in GL 3 | done |
 | `SSE/common_SDL/SDL2OGL3/{TerrainOGL3,DrawUV,DrawVegetation,HorizontOGL3}.h` | terrain, parametric surfaces, vegetation | open; for the games |
 | `SSE/common_SDL/SDL2OGL3/Michal/`, FireCore branches `render-rework`, `wasm-test` | the drawing code rewritten for GL ES 3 | reference for the browser |
 | `SSE/common/maps/kBoxes.h`, `SSE/common/geometry/{raytrace,SDfuncs}.h` | bounding boxes, ray tests, SDFs | open, when measured necessary |

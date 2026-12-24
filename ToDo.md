@@ -79,10 +79,10 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 
 ## Milestone 5: GPU simulation
 
-- [ ] Storage buffers for compute (now only images)
-- [ ] **OpenCL writes directly into slimgl positions** (`learn_Rust/examples/demo06_opencl_opengl_interop`). Must stay optional, without adding `ocl` to slimgl: expose the raw GL ids and show it in an example outside the crate
-- [ ] Shader reload while the program runs, showing errors in the window (`BoC/tools/stoy/src/runner.rs`)
-- [ ] Ping-pong render targets in float format, for simulations in fragment shaders
+- [ ] (implemented: `VBuf::{alloc, storage, read}`) Storage buffers for compute
+- [ ] **OpenCL writes directly into slimgl positions** (implemented: `probes/opencl`, works on NVIDIA) (`learn_Rust/examples/demo06_opencl_opengl_interop`). Must stay optional, without adding `ocl` to slimgl: expose the raw GL ids and show it in an example outside the crate
+- [ ] (implemented: `Shader::try_new`, `examples/shader.rs`) Shader reload while the program runs, showing errors in the window (`BoC/tools/stoy/src/runner.rs`)
+- [ ] (implemented: `Target::float`, `gpu::FULL`) Ping-pong render targets in float format, for simulations in fragment shaders
 
 ## Milestone 6: publish on crates.io
 

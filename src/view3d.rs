@@ -138,7 +138,7 @@ impl Stick { pub fn new(i: usize, j: usize, r: f32, c: u32) -> Stick { Stick { i
 /// Points with sticks, labels and arrows that follow them: molecule, truss, particle system, graph.
 /// Change what is drawn through the public fields; call the `set_*` functions only when that data changes.
 pub struct GraphView {
-    gl: Rc<Gl>, /** positions xyz + radius; a compute shader may write to it directly */ pub pos: Array4, vec: Array4, pts: VBuf, stk: VBuf, lab: VBuf, sel: VBuf, /** width in pixels of the outline of selected points */ pub outline: f32, none: Empty, font: Rc<Tex>, stage: Vec<[f32; 4]>,
+    gl: Rc<Gl>, /** positions xyz + radius; a compute shader may write to it directly */ pub pos: Array4, vec: Array4, /** index and colour of the points, 2 x u32; may be written like `pos` */ pub pts: VBuf, stk: VBuf, lab: VBuf, sel: VBuf, /** width in pixels of the outline of selected points */ pub outline: f32, none: Empty, font: Rc<Tex>, stage: Vec<[f32; 4]>,
     sph: Shader, glow: Shader, stick: Shader, flat: Shader, label: Shader, arrow: Shader, sph_s: Shader, stick_s: Shader, arrow_s: Shader,
     /// Antialiased outlines of spheres, sticks and arrows. Draw other solid objects before this view, or they cover the soft edges.
     pub smooth: bool,

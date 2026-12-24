@@ -16,14 +16,14 @@ gl! { Fns;
     glCreateShader(t:u32) -> u32; glDeleteShader(s:u32); glShaderSource(s:u32,n:i32,p:*const *const c_char,l:*const i32); glCompileShader(s:u32); glGetShaderiv(s:u32,p:u32,v:*mut i32); glGetShaderInfoLog(s:u32,n:i32,l:*mut i32,b:*mut u8);
     glCreateProgram() -> u32; glDeleteProgram(p:u32); glAttachShader(p:u32,s:u32); glLinkProgram(p:u32); glGetProgramiv(p:u32,q:u32,v:*mut i32); glGetProgramInfoLog(s:u32,n:i32,l:*mut i32,b:*mut u8); glUseProgram(p:u32); glGetUniformLocation(p:u32,n:*const c_char) -> i32;
     glUniform1i(l:i32,v:i32); glUniform2i(l:i32,a:i32,b:i32); glUniform1f(l:i32,v:f32); glUniform3f(l:i32,a:f32,b:f32,c:f32); glUniform4f(l:i32,a:f32,b:f32,c:f32,d:f32); glUniformMatrix4fv(l:i32,n:i32,t:u8,v:*const f32);
-    glGenBuffers(n:i32,b:*mut u32); glDeleteBuffers(n:i32,b:*const u32); glBindBuffer(t:u32,b:u32); glBufferData(t:u32,s:isize,d:*const c_void,u:u32); glBufferSubData(t:u32,o:isize,s:isize,d:*const c_void);
+    glGenBuffers(n:i32,b:*mut u32); glDeleteBuffers(n:i32,b:*const u32); glBindBuffer(t:u32,b:u32); glBufferData(t:u32,s:isize,d:*const c_void,u:u32); glBufferSubData(t:u32,o:isize,s:isize,d:*const c_void); glGetBufferSubData(t:u32,o:isize,s:isize,d:*mut c_void);
     glGenVertexArrays(n:i32,v:*mut u32); glDeleteVertexArrays(n:i32,v:*const u32); glBindVertexArray(v:u32); glEnableVertexAttribArray(i:u32); glVertexAttribPointer(i:u32,n:i32,t:u32,z:u8,s:i32,o:*const c_void); glVertexAttribIPointer(i:u32,n:i32,t:u32,s:i32,o:*const c_void); glVertexAttribDivisor(i:u32,d:u32);
     glDrawArraysInstanced(m:u32,f:i32,n:i32,k:i32); glDrawArrays(m:u32,f:i32,n:i32); glDrawElements(m:u32,n:i32,t:u32,o:*const c_void);
     glGenTextures(n:i32,t:*mut u32); glDeleteTextures(n:i32,t:*const u32); glActiveTexture(t:u32); glBindTexture(t:u32,x:u32); glTexImage2D(t:u32,l:i32,i:i32,w:i32,h:i32,b:i32,f:u32,y:u32,d:*const c_void); glTexSubImage2D(t:u32,l:i32,x:i32,y:i32,w:i32,h:i32,f:u32,k:u32,d:*const c_void); glTexParameteri(t:u32,p:u32,v:i32); glPixelStorei(p:u32,v:i32);
     glGenFramebuffers(n:i32,f:*mut u32); glDeleteFramebuffers(n:i32,f:*const u32); glBindFramebuffer(t:u32,f:u32); glFramebufferTexture2D(t:u32,a:u32,x:u32,e:u32,l:i32); glCheckFramebufferStatus(t:u32) -> u32; glReadPixels(x:i32,y:i32,w:i32,h:i32,f:u32,t:u32,d:*mut c_void);
     glGenQueries(n:i32,q:*mut u32); glDeleteQueries(n:i32,q:*const u32); glBeginQuery(t:u32,q:u32); glEndQuery(t:u32); glGetQueryObjectiv(q:u32,p:u32,v:*mut i32); glGetQueryObjectui64v(q:u32,p:u32,v:*mut u64);
 }
-gl! { ComputeFns; glDispatchCompute(x:u32,y:u32,z:u32); glMemoryBarrier(b:u32); glBindImageTexture(u:u32,t:u32,l:i32,y:u8,k:i32,a:u32,f:u32); }
+gl! { ComputeFns; glBindBufferBase(t:u32,i:u32,b:u32); glDispatchCompute(x:u32,y:u32,z:u32); glMemoryBarrier(b:u32); glBindImageTexture(u:u32,t:u32,l:i32,y:u8,k:i32,a:u32,f:u32); }
 
 /// GL functions + context + the little state we track. Shared as `Rc<Gl>`; every GL object keeps it alive.
 pub struct Gl { fns: Fns, compute: Option<ComputeFns>, fbo: Cell<(u32, i32, i32)>, view: Cell<[i32; 4]>, pub version: (i32, i32), pub renderer: String, _ctx: Context }
@@ -68,20 +68,22 @@ unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
 pub struct Shader { gl: Rc<Gl>, id: u32, loc: RefCell<Vec<(&'static str, i32)>> }
 impl Shader {
     /// Vertex + fragment shader, sources without the `#version` line.
-    pub fn new(gl: &Rc<Gl>, vs: &str, fs: &str) -> Shader { Self::build(gl, "#version 330 core\n", &[(0x8B31, vs), (0x8B30, fs)]) }
+    pub fn new(gl: &Rc<Gl>, vs: &str, fs: &str) -> Shader { Self::try_new(gl, vs, fs).unwrap_or_else(|e| panic!("{e}\n{}", listing(&[vs, fs]))) }
+    /// The same, but gives the message of the compiler: to reload an edited shader and keep the old one when it is wrong. Line numbers are those of the source.
+    pub fn try_new(gl: &Rc<Gl>, vs: &str, fs: &str) -> Result<Shader, String> { Self::build(gl, "#version 330 core\n#line 1\n", &[(0x8B31, vs), (0x8B30, fs)]) }
     /// Compute shader (GL 4.3). Panics when the context has none.
-    pub fn compute(gl: &Rc<Gl>, cs: &str) -> Shader { gl.cf(); Self::build(gl, "#version 430 core\n", &[(0x91B9, cs)]) }
-    fn build(gl: &Rc<Gl>, head: &str, parts: &[(u32, &str)]) -> Shader { unsafe {
+    pub fn compute(gl: &Rc<Gl>, cs: &str) -> Shader { gl.cf(); Self::build(gl, "#version 430 core\n#line 1\n", &[(0x91B9, cs)]).unwrap_or_else(|e| panic!("{e}\n{}", listing(&[cs]))) }
+    fn build(gl: &Rc<Gl>, head: &str, parts: &[(u32, &str)]) -> Result<Shader, String> { unsafe {
         let id = gl.glCreateProgram(); let mut b = vec![0u8; 4096]; let mut n = 0; let mut ok = 0;
         for &(t, src) in parts {
             let full = format!("{head}{src}"); let c = CString::new(full.as_str()).expect("shader source contains a NUL byte"); let s = gl.glCreateShader(t);
             gl.glShaderSource(s, 1, &c.as_ptr(), null()); gl.glCompileShader(s); gl.glGetShaderiv(s, 0x8B81, &mut ok);
-            if ok == 0 { gl.glGetShaderInfoLog(s, 4096, &mut n, b.as_mut_ptr()); let num: String = full.lines().enumerate().map(|(i, l)| format!("{:3} {l}\n", i + 1)).collect(); panic!("shader compilation failed on {}:\n{num}\n{}", gl.renderer, String::from_utf8_lossy(&b[..n as usize])); }
+            if ok == 0 { gl.glGetShaderInfoLog(s, 4096, &mut n, b.as_mut_ptr()); gl.glDeleteShader(s); gl.glDeleteProgram(id); return Err(format!("{} shader on {}: {}", match t { 0x8B31 => "vertex", 0x8B30 => "fragment", _ => "compute" }, gl.renderer, String::from_utf8_lossy(&b[..n as usize]).trim_end())); }
             gl.glAttachShader(id, s); gl.glDeleteShader(s);
         }
         gl.glLinkProgram(id); gl.glGetProgramiv(id, 0x8B82, &mut ok);
-        if ok == 0 { gl.glGetProgramInfoLog(id, 4096, &mut n, b.as_mut_ptr()); panic!("shader link failed on {}: {}", gl.renderer, String::from_utf8_lossy(&b[..n as usize])); }
-        Shader { gl: gl.clone(), id, loc: RefCell::new(vec![]) }
+        if ok == 0 { gl.glGetProgramInfoLog(id, 4096, &mut n, b.as_mut_ptr()); gl.glDeleteProgram(id); return Err(format!("shader link on {}: {}", gl.renderer, String::from_utf8_lossy(&b[..n as usize]).trim_end())); }
+        Ok(Shader { gl: gl.clone(), id, loc: RefCell::new(vec![]) })
     } }
     pub fn bind(&self) -> &Self { unsafe { self.gl.glUseProgram(self.id) }; self }
     // A uniform the compiler optimized away has location -1, which GL ignores by definition.
@@ -92,16 +94,19 @@ impl Shader {
     pub fn v3(&self, n: &'static str, v: [f32; 3]) -> &Self { unsafe { self.gl.glUniform3f(self.at(n), v[0], v[1], v[2]) }; self }
     pub fn v4(&self, n: &'static str, v: [f32; 4]) -> &Self { unsafe { self.gl.glUniform4f(self.at(n), v[0], v[1], v[2], v[3]) }; self }
     pub fn m4(&self, n: &'static str, v: &[f32; 16]) -> &Self { unsafe { self.gl.glUniformMatrix4fv(self.at(n), 1, 0, v.as_ptr()) }; self }
-    /// Run a compute shader on `images` (bound read-write to units 0,1,..) and wait until textures are usable for drawing.
-    pub fn dispatch(&self, images: &[&Tex], groups: [u32; 3]) { let c = self.gl.cf(); self.bind(); unsafe { for (k, t) in images.iter().enumerate() { c.glBindImageTexture(k as u32, t.id, 0, 0, 0, 0x88BA, t.fmt.0 as u32); } c.glDispatchCompute(groups[0], groups[1], groups[2]); c.glMemoryBarrier(0x28); } } // TEXTURE_FETCH | SHADER_IMAGE_ACCESS
+    /// Run a compute shader on `images` (bound read-write to units 0,1,..; buffers: see `VBuf::storage`). What it wrote is visible to later draws.
+    pub fn dispatch(&self, images: &[&Tex], groups: [u32; 3]) { let c = self.gl.cf(); self.bind(); unsafe { for (k, t) in images.iter().enumerate() { c.glBindImageTexture(k as u32, t.id, 0, 0, 0, 0x88BA, t.fmt.0 as u32); } c.glDispatchCompute(groups[0], groups[1], groups[2]); c.glMemoryBarrier(0x2229); } } // VERTEX_ATTRIB_ARRAY | TEXTURE_FETCH | SHADER_IMAGE_ACCESS | BUFFER_UPDATE | SHADER_STORAGE
 }
+fn listing(src: &[&str]) -> String { src.iter().map(|s| s.lines().enumerate().map(|(i, l)| format!("{:3} {l}\n", i + 1)).collect::<String>()).collect::<Vec<_>>().join("----\n") }
+/// Vertex shader covering the whole viewport, for simulations and images made by a fragment shader: `in vec2 uv`, 0..1, y up. Draw with `Empty::strips(4, 1)`.
+pub const FULL: &str = "out vec2 uv; void main(){ uv=vec2(gl_VertexID&1,gl_VertexID>>1); gl_Position=vec4(uv*2.-1.,0,1); }";
 impl Drop for Shader { fn drop(&mut self) { unsafe { self.gl.glDeleteProgram(self.id) } } }
 
 /// Attribute layout: number of 32-bit components, and whether the shader sees them as integers (`uvec`) or floats.
 #[derive(Clone, Copy)] pub enum Attr { F(i32), U(i32) }
 
 /// A growing vertex or instance buffer with its layout.
-pub struct VBuf { gl: Rc<Gl>, vao: u32, vbo: u32, cap: usize, stride: usize, /** elements uploaded */ pub n: usize }
+pub struct VBuf { gl: Rc<Gl>, vao: u32, /** GL name, for sharing with OpenCL or CUDA. `upload` keeps it but may reallocate the memory */ pub vbo: u32, cap: usize, stride: usize, /** elements uploaded */ pub n: usize }
 impl VBuf {
     /// `per_instance`: data advance once per instance (shader builds the shape from `gl_VertexID`), otherwise once per vertex.
     pub fn new(gl: &Rc<Gl>, attrs: &[Attr], per_instance: bool) -> VBuf { unsafe {
@@ -117,6 +122,12 @@ impl VBuf {
         self.gl.glBufferData(0x8892, (self.cap * self.stride) as isize, null(), 0x88E8); // orphan: never wait for a frame still in flight
         self.gl.glBufferSubData(0x8892, 0, std::mem::size_of_val(d) as isize, d.as_ptr() as _);
     } }
+    /// Make room for `n` elements without data, to be written by a compute shader. The old content is lost.
+    pub fn alloc(&mut self, n: usize) { self.n = n; self.cap = n; unsafe { self.gl.glBindBuffer(0x8892, self.vbo); self.gl.glBufferData(0x8892, (n * self.stride) as isize, null(), 0x88E8); } }
+    /// Let the next compute shader read and write this as `layout(std430,binding=unit) buffer`. GL 4.3.
+    pub fn storage(&self, unit: u32) { unsafe { self.gl.cf().glBindBufferBase(0x90D2, unit, self.vbo) } }
+    /// Read back (slow, waits for the GPU).
+    pub fn read<T: Pod>(&self) -> Vec<T> { assert_eq!(std::mem::size_of::<T>(), self.stride, "VBuf: element size differs from the attribute layout"); let mut v = Vec::with_capacity(self.n); if self.n > 0 { unsafe { self.gl.glBindBuffer(0x8892, self.vbo); self.gl.glGetBufferSubData(0x8892, 0, (self.n * self.stride) as isize, v.as_mut_ptr() as _); v.set_len(self.n); } } v }
     /// Draw every instance as a triangle strip of `nv` vertices.
     pub fn strips(&self, nv: i32) { if self.n > 0 { unsafe { self.gl.glBindVertexArray(self.vao); self.gl.glDrawArraysInstanced(5, 0, nv, self.n as i32); } } }
     pub fn triangles_many(&self, k: usize) { if self.n > 0 && k > 0 { unsafe { self.gl.glBindVertexArray(self.vao); self.gl.glDrawArraysInstanced(4, 0, self.n as i32, k as i32); } } }
@@ -166,8 +177,11 @@ impl Array4 {
 /// Offscreen image, optionally with depth.
 pub struct Target { gl: Rc<Gl>, fbo: u32, pub color: Tex, _depth: Option<Tex>, pub w: i32, pub h: i32 }
 impl Target {
-    pub fn new(gl: &Rc<Gl>, w: i32, h: i32, depth: bool) -> Target { unsafe {
-        let color = Tex::new::<u8>(gl, w, h, RGBA8, None); let dt = depth.then(|| Tex::new::<f32>(gl, w, h, DEPTH, None)); let mut fbo = 0; let old = gl.current_fbo();
+    pub fn new(gl: &Rc<Gl>, w: i32, h: i32, depth: bool) -> Target { Self::with(gl, Tex::new::<u8>(gl, w, h, RGBA8, None), depth) }
+    /// Four floats per pixel, for simulations in fragment shaders: draw into one while reading the other, then `std::mem::swap`. Fill the start state with `color.update(..)`.
+    pub fn float(gl: &Rc<Gl>, w: i32, h: i32) -> Target { Self::with(gl, Tex::new::<f32>(gl, w, h, RGBA32F, None), false) }
+    fn with(gl: &Rc<Gl>, color: Tex, depth: bool) -> Target { unsafe { let (w, h) = (color.w, color.h);
+        let dt = depth.then(|| Tex::new::<f32>(gl, w, h, DEPTH, None)); let mut fbo = 0; let old = gl.current_fbo();
         gl.glGenFramebuffers(1, &mut fbo); gl.glBindFramebuffer(0x8D40, fbo); gl.glFramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, color.id, 0); if let Some(d) = &dt { gl.glFramebufferTexture2D(0x8D40, 0x8D00, 0x0DE1, d.id, 0); }
         let s = gl.glCheckFramebufferStatus(0x8D40); assert_eq!(s, 0x8CD5, "framebuffer {w}x{h} depth={depth} incomplete: status 0x{s:04X}"); gl.bind_fbo(old.0, old.1, old.2);
         Target { gl: gl.clone(), fbo, color, _depth: dt, w, h }
@@ -176,6 +190,8 @@ impl Target {
     /// RGBA pixels, top row first.
     pub fn pixels(&self) -> Vec<[u8; 4]> { let old = self.gl.current_fbo(); self.bind(); let (w, h) = (self.w as usize, self.h as usize); let mut b = vec![[0u8; 4]; w * h];
         unsafe { self.gl.glPixelStorei(0x0D05, 1); self.gl.glReadPixels(0, 0, self.w, self.h, 0x1908, 0x1401, b.as_mut_ptr() as _); } self.gl.bind_fbo(old.0, old.1, old.2); (0..h).rev().flat_map(|y| b[y * w..(y + 1) * w].iter().copied()).collect() }
+    /// Values of a float target, in the order of the texture (row 0 first).
+    pub fn floats(&self) -> Vec<[f32; 4]> { let old = self.gl.current_fbo(); self.bind(); let mut b = vec![[0f32; 4]; self.w as usize * self.h as usize]; unsafe { self.gl.glReadPixels(0, 0, self.w, self.h, 0x1908, 0x1406, b.as_mut_ptr() as _); } self.gl.bind_fbo(old.0, old.1, old.2); b }
     /// Depth values 0..1, top row first.
     pub fn depths(&self) -> Vec<f32> { assert!(self._depth.is_some(), "Target::depths(): created without depth"); let old = self.gl.current_fbo(); self.bind(); let (w, h) = (self.w as usize, self.h as usize); let mut b = vec![0f32; w * h];
         unsafe { self.gl.glReadPixels(0, 0, self.w, self.h, 0x1902, 0x1406, b.as_mut_ptr() as _); } self.gl.bind_fbo(old.0, old.1, old.2); (0..h).rev().flat_map(|y| b[y * w..(y + 1) * w].iter().copied()).collect() }

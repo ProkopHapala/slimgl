@@ -62,6 +62,7 @@ Debian/Ubuntu: `sudo apt install libsdl2-dev`
 | `hello` | the program above |
 | `gui` | all widgets, a 100,000-row table, a plot kept as an image; F12 shows what is cached |
 | `molecules` | `.xyz` viewer: styles, labels, atom table, picking, distances, dragging atoms |
+| `shader` | reaction-diffusion in a fragment shader, reloaded when the file is edited |
 | `scene` | small editor: gizmo, rectangle selection, isosurface, 3000 copies of a mesh, trails, menu, tree, console |
 | `plot` | curves, log axes, heatmap with contours, the same field as a surface, a diagram to edit |
 | `truss` | girder dynamics coloured by strain; pull it with the mouse |
@@ -80,6 +81,6 @@ The interface uses plain arrays (`[f32; 3]`, `&[[f32; 4]]`). Your own `#[repr(C)
 - [RELATED_PROJECTS.md](RELATED_PROJECTS.md): where code and ideas come from, and which programs will use slimgl
 - [DESIGN.md](DESIGN.md): decisions and measurements
 - `tests/checks.rs`: checks with real numbers (`cargo test --release`)
-- `probes/`: throwaway programs behind the design measurements
+- `probes/`: throwaway programs behind the design measurements; `probes/opencl`: OpenCL writing into slimgl positions
 
 The font atlas is derived from DejaVu Sans Mono.
