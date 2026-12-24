@@ -77,7 +77,14 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 - [ ] **Quadrics and quartics** without triangles (implemented: `Solids`): ellipsoid, cylinder, cone, dish, saddle, waist, torus, rounded box, drop. Outlines are still hard edges
 - [ ] **Selecting by signed distance** (implemented: `sdf::select`, `Bvh::inside`)
 - [ ] (implemented: `Lines::{cell, cross}`, `Mesh::{uv, block}`, `DrawList::arc`, `color_of`) Parts of `Draw2D`, `Draw3D`, `Draw3D_Surf`, `MeshBuilder2` of general use. Editing with topology (bevel, extrude, bridge) belongs to `sc_mesh`
-- [ ] Order of several translucent meshes. Now: the program draws the far one first; triangles inside one mesh are not sorted
+- [ ] **Transparency in the right order** (implemented: `Layers`, for meshes, solids, ray marching, spheres, sticks, fields; sticks show only their near side)
+- [ ] **Smooth outlines of solids, ray-marched shapes and meshes** (implemented: `Edges`)
+- [ ] **Curves to edit** (implemented: `Curve`; `examples/editor.rs`)
+- [ ] **Handles with a movable pivot** (implemented: `Gizmo::pivot`, `Scene::set_pivot`)
+- [ ] **Groups that move together** (implemented: `Scene`). Not there: removing a node, instancing a group
+- [ ] **Controls tied to numbers without coding** (implemented: `Binds`, `Props`)
+- [ ] **Large height maps without triangles** (implemented: `Field::relief`; `examples/map.rs`). Maps larger than the memory of the GPU: DESIGN.md 5.5, deferred
+- [ ] Far backdrop from prerendered views (clouds, distant terrain, trees): designed in DESIGN.md 5.4, **deferred by the user**
 - [ ] **Bounding boxes for picking and selecting** (implemented: `Bvh`). Measured per ray, tree against plain loop: 1000 spheres 0.3 / 2 us, 10,000: 0.4 / 21 us, 200,000: 1.1 / 418 us. Original condition: **only after a measurement** shows that the plain loop is too slow (`common/maps/kBoxes.h`, `FireCore/web/common_js/Buckets.js`)
 
 ## Milestone 5: GPU simulation

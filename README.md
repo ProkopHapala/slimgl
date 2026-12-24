@@ -64,6 +64,8 @@ Debian/Ubuntu: `sudo apt install libsdl2-dev`
 | `molecules` | `.xyz` viewer: styles, labels, atom table, picking, distances, dragging atoms |
 | `browser` | thousands of molecules as thumbnails, filter, larger view (give it a folder of .xyz files) |
 | `solids` | curved solids without triangles, ray marching, selecting among 100,000 points with a shape |
+| `editor` | groups with pivots, handles, sliders and formulas typed while it runs, an editable curve, glass, smooth outlines |
+| `map` | 16 million heights without triangles, flying over them |
 | `shader` | reaction-diffusion in a fragment shader, reloaded when the file is edited |
 | `scene` | small editor: gizmo, rectangle selection, isosurface, 3000 copies of a mesh, trails, menu, tree, console |
 | `plot` | curves, log axes, heatmap with contours, the same field as a surface, a diagram to edit |

@@ -43,5 +43,9 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 | `src/sdf.rs` | signed distances on CPU and in GLSL, ray marching |
 | `src/bvh.rs` | `Bvh`: tree of boxes for picking and selecting |
 | `src/gizmo.rs` | move, turn, scale handles |
+| `src/scene.rs` | `Scene`: tree of groups with pivots |
+| `src/bind.rs` | `Binds`: sliders and formulas tied to named numbers while the program runs |
+| `src/curve.rs` | `Curve`: splines to edit and to travel along |
+| `src/layers.rs` | `Layers`: transparency in the right order; `Edges`: smooth outlines |
 | `src/files.rs` | file dialog made of ordinary widgets |
 | `src/font.bin` | made by `probes/fontgen/sdf.py` |

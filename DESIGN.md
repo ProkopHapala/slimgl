@@ -250,6 +250,33 @@ This is **not a new idea for us**: `FireCore/web/common_js/MeshRenderer.js` alre
 - **SDF ray marching:** optional, for smooth or implicit surfaces.
 - **KD-tree / BVH:** a separate CPU module for mouse picking, neighbour search and culling. Not needed for drawing. Start with a plain loop over atoms and add a tree when a measurement asks for it.
 
+### 5.4 Far backdrop from prerendered views (idea of the user, deferred)
+
+**Aim:** clouds, distant terrain, forests and cities that are too expensive for every frame. They are drawn rarely into textures, and each frame only combines those.
+
+**Why it can work.** Turning the camera costs nothing if a texture covers directions (a sphere or cube around the eye). Only moving the eye changes the picture: a thing at distance D seen from d metres aside turns by d/D. One degree is 17 m per km of distance. At 100 m/s and 5 km that takes 0.9 s, about 50 frames.
+
+**Scheme.** For each distant object or sector, the direction from which it is seen has two components. Reference views are rendered at the corners of a triangular grid of such directions, 1-5 degrees apart. The current direction lies in one triangle, so three textures are mixed with its barycentric weights. Leaving a triangle through an edge replaces only one corner.
+
+**The catch: mixing colours alone gives ghosts.** At 50 degrees over 1200 pixels, one pixel is 0.04 degrees. If a detail moves by 1 degree between two reference views, it is seen up to three times, 25 pixels apart. So:
+1. Every texture stores depth as well as colour. The fragment shader first shifts each view to the present eye by its depth (parallax mapping, a few steps along the ray), then mixes. The mixing then only has to hide the gaps behind edges and changes of lighting.
+2. What matters is the error left after this shift, not the angle itself. The size of the triangles should follow from "less than one pixel wrong" and will differ between clouds (soft, may be coarse) and trees (sharp, fine).
+3. Clouds have no single depth: store the mean depth weighted by opacity, and premultiplied colour.
+
+**A whole sky sphere** has a moving eye with three components, so it would need the 4 corners of a tetrahedron. With depth, 2-3 views may do; to be measured. Alternatively a few shells by distance, for example 1-4, 4-16 and above 16 km, each with its own rate of renewal.
+
+**Memory:** the full sphere at 0.04 degrees per pixel is 26 million pixels, about 160 MB with depth, times three. So keep only the sectors near the view, in an `Atlas`.
+
+**No stutter:** the next corner is predicted from the velocity and rendered in strips over several frames, before it is needed. When it takes over, its weight is zero, so nothing jumps.
+
+**What already exists here:** `Target` and `Atlas` (rendering views, slots), the ray walk of `Field::relief` (shift by depth), `FULL` passes, `March` for clouds.
+
+**Order of work:** (1) one object, one reference view with depth, measure the error in pixels against the angle; (2) three views, mixing; (3) renewal in strips; (4) sky with sectors. Step 1 decides whether the rest is worth it.
+
+### 5.5 Maps larger than the memory of the GPU (deferred)
+
+One float texture reaches 8192 x 8192 in 256 MB (its maxima add 85 MB). Beyond that: tiles of 512 x 512 in an `Atlas`-like texture, a small index texture from tile to slot, and coarser levels where tiles are missing. `Field::relief` walks a pyramid already, so only its lookup would change. To be done when a program needs it.
+
 ## 6. Existing code to reuse
 
 The full inventory (Rust, C++, web, Python), with the status of each part, is in [RELATED_PROJECTS.md](RELATED_PROJECTS.md), together with the programs that should finally use slimgl.
@@ -289,6 +316,11 @@ Others: `tabs` (one group per tab), windows and `group` (nested, collapsible), `
 - **Ray marching** (`March`): for shapes that are combined, melted or animated. Cost grows with the number of shapes at every step, so keep the box small. It stops 0.05 pixel from the surface; at 0.2 outlines grew visibly in the check.
 - **Tiles:** a list whose items have a picture. The pictures lie in an `Atlas` with a fixed number of slots, item `i` in slot `i % slots`, so 10,000 molecules need no more memory than those on screen. One costs 0.33 ms on Intel, 0.07 ms on NVIDIA, once.
 - **`Bvh`** knows only boxes; the exact test is a closure. `refit` after motion is about 25 times cheaper than building.
+- **Transparency** (`Layers`, depth peeling): nearest surface first, then the nearest behind it, `n` times. Chosen because it needs no sorting and works for surfaces that only the fragment shader knows. The rule that makes it exact: a shader must compute the same depth in every pass, so solids list all their surfaces along the ray and take the first one behind the last layer. Ray marching starts again from the last layer and must first get clearly away from it. Checked against surfaces sorted on the CPU: 0.2% of pixels differ, all on outlines. Cost = everything translucent drawn `n` times, plus one full-screen pass per layer.
+- **Smooth outlines** (`Edges`, after FXAA): one pass over the finished 3D picture, whatever is in it. Error at edges falls from 55 to 23 of 255 (`GraphView`'s own fringes reach 15). It cannot recover things thinner than a pixel and slightly softens 3D labels.
+- **`Scene`** holds only names and places; drawing and picking stay in the program. Angles are stored in degrees, not as a quaternion, so that sliders and formulas can set them.
+- **`Binds`:** text such as `wheel.rz = 90 * speed * t`. Names are looked up once. A program needs three small functions (`Props`) to offer its numbers. A slider goes both ways; a formula wins over everything else.
+- **`Field::relief`:** a ray crosses the grid with a pyramid of maxima, then meets one bilinear cell exactly. 2048 x 2048 at 640x480 on Intel: 2.6 ms, as triangles 41 ms. 4096 x 4096 at 1200x800: 5.2 ms Intel, 3.1 ms GTX 1650. For small fields `draw3` is equally good.
 - **Trails:** positions of the last frames sit in a ring texture (one row per frame). A new frame uploads one row; the shader builds the fading lines.
 - **Copies of a mesh** (`draw_many`): position, scale and rotation come from an `Array4`, like atoms of a `GraphView`.
 - **Docking:** `gui.dock(window, Side::Left, 280)`; the sides are chosen by the program. The user can drag the edge, collapse it to a strip, pull it out by the title and put it back with the title button. No free drag-and-drop docking, splitting or tabs (decided 2026-12-24). `gui.free_rect()` is what remains for the 3D view: `cam.viewport(gui.free_rect())`.
@@ -320,7 +352,7 @@ Done and checked by `tests/checks.rs` on Intel and NVIDIA, on GL 4.6 and with th
 
 What comes next is in [ToDo.md](ToDo.md).
 
-Known gaps: triangle meshes and flat stick ends have hard edges; cached GUI images are always opaque; the UI scale is not read from the system; one window per program tested; Windows, macOS and WASM not tried; several translucent meshes are not sorted; the keyboard reaches only text and number fields (Tab), not buttons or lists.
+Known gaps: without `Edges`, triangle meshes, solids and flat stick ends have hard edges; cached GUI images are always opaque; the UI scale is not read from the system; one window per program tested; Windows, macOS and WASM not tried; translucent things need `Layers` for the right order; the keyboard reaches only text and number fields (Tab), not buttons or lists.
 
 **Budget:** full GUI + 3D app below 1.5 MB before domain code (now 0.65), clean build below 15 s (now 4.3 s with all examples).
 

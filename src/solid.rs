@@ -37,6 +37,7 @@ impl Solid {
     pub fn ellipsoid(o: V3, axes: [V3; 3], c: u32) -> Solid { Solid::new(Form::BALL, o, axes, c) }
     /// Moved, turned, scaled, even skewed by an affine matrix, e.g. of a `scene::Node`. Exact.
     pub fn moved(mut self, m: &M4) -> Solid { self.o = mpoint(m, self.o); [self.x, self.y, self.z] = [self.x, self.y, self.z].map(|v| mdir(m, v)); self }
+    pub fn color(&self) -> u32 { self.color }
     pub fn painted(self, color: u32) -> Solid { Solid { color, ..self } }
     /// Distance along a ray to the surface, for picking with the mouse; the same polynomial as in the shader.
     pub fn hit(&self, ro: V3, rd: V3) -> Option<f32> { let m = minv(&[self.x[0], self.x[1], self.x[2], 0., self.y[0], self.y[1], self.y[2], 0., self.z[0], self.z[1], self.z[2], 0., self.o[0], self.o[1], self.o[2], 1.]); let (p, e) = (mpoint(&m, ro), mdir(&m, rd)); let (mut a, mut b) = (0f32, f32::INFINITY); for k in 0..3 { let (u, v) = ((-1. - p[k]) / e[k], (1. - p[k]) / e[k]); a = a.max(u.min(v)); b = b.min(u.max(v)); } if a >= b { return None; }

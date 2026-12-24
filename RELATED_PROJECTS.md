@@ -70,17 +70,17 @@ Status: **done** = slimgl has its own version, written with this as the model. *
 | - `GUIPanelWatcher`, `BoundGUI` | widgets bound to parameters | done: `Gui::sync` |
 | - `GUIAbstractPanel::tryRender` | one display list per panel | done and extended: `Cache` |
 | `FC/common_SDL/SDL2OGL/EditorGizmo.h` | move, rotate, scale gizmo | done, new code: `src/gizmo.rs` |
-| `FC/common_SDL/SDL2OGL/Console.h`, `SplineGUI.h` | console; spline editing | console done, spline editing open |
+| `FC/common_SDL/SDL2OGL/Console.h`, `SplineGUI.h` | console; spline editing | done: console, `Curve` |
 | `FC/common_SDL/SDL2OGL/Plot2D.{h,cpp}` | 2D plots | done, new code: `Gui::plot` |
-| `FC/common_SDL/SDL2OGL/TiledView.{h,cpp}` | large 2D map cached in tiles | open |
+| `FC/common_SDL/SDL2OGL/TiledView.{h,cpp}` | large 2D map cached in tiles | replaced by `Field::relief` (fragment shader); maps beyond GPU memory: DESIGN.md 5.5 |
 | `FC/common_SDL/SDL2OGL/{Draw3D,Draw3D_Molecular,MolecularDraw}.h`, `MolGUI.h` | list of drawing functions and views really used for molecules | read as a checklist |
 | `FC/common_SDL/SDL2OGL/{MarchingCubes,DrawIso,Draw3D_Surf}.h` | isosurfaces, surfaces | done, new code: `Mesh::iso`, `Field::draw3` |
 | `SSE/common_SDL/SDL2OGL/MeshBuilder2Draw.h` | how the mesh editor draws vertices, edges, faces, selection, numbers | read as a checklist |
 | `SSE/common_SDL/SDL2OGL/{Draw2D,Draw3D,Draw3D_Surf}.h`, `SSE/common/geometry/UVfuncs.h` | drawing functions, parametric surfaces | general ones done: `Mesh::uv`, `Lines::{cell, cross}`, `DrawList::arc`, `color_of`; the quadric and quartic surfaces are `Solids` |
-| `SSE/common_SDL/SDL2OGL/SceneGraph.h` | small scene graph | idea only; not wanted in slimgl |
+| `SSE/common_SDL/SDL2OGL/SceneGraph.h` | groups with transforms, `VarLink` between variables | done, new code: `Scene`, `Binds` (wanted by the user since 2026-12-24) |
 | `SSE/common_SDL/SDL2OGL3/SDFFont.h` | making the distance-field font | done, with a corrected shader (DESIGN.md 9) |
 | `SSE/common_SDL/SDL2OGL3/{GLInstances,TextRendererOGL3,MeshRenderOGL3}.h` | instances, text, meshes in GL 3 | done |
-| `SSE/common_SDL/SDL2OGL3/{TerrainOGL3,DrawUV,DrawVegetation,HorizontOGL3}.h` | terrain, parametric surfaces, vegetation | open; for the games |
+| `SSE/common_SDL/SDL2OGL3/{TerrainOGL3,DrawUV,DrawVegetation,HorizontOGL3}.h` | terrain, parametric surfaces, vegetation | terrain: `Field::relief`; parametric surfaces: `Mesh::uv`; vegetation and horizon: DESIGN.md 5.4, deferred |
 | `SSE/common_SDL/SDL2OGL3/Michal/`, FireCore branches `render-rework`, `wasm-test` | the drawing code rewritten for GL ES 3 | reference for the browser |
 | `SSE/common/maps/kBoxes.h`, `SSE/common/geometry/{raytrace,SDfuncs}.h` | bounding boxes, ray tests, SDFs | done, new code: `src/{bvh,sdf,solid}.rs`. **Bugs in `SDfuncs.h`, not copied:** a capped `SDF_Cylinder` counts everything beyond its far end as inside; `SDF_AABB` uses `maxComponent()`, which returns an index, not a value |
 
