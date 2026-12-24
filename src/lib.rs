@@ -45,7 +45,7 @@ pub use scene::Scene;
 pub use sdf::March;
 pub use map::Map;
 pub use nurbs::{Quad, Quads};
-pub use patch::{Patch, Patches};
+pub use patch::{sheet, Patch, Patches};
 pub use round::{Piece, Rounds};
 pub use solid::{Form, Solid, Solids};
 pub use sys::{Event, Keys, Window};

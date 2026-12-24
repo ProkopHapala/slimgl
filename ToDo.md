@@ -88,6 +88,8 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 - [ ] **Static maps from above and at limited tilt** (implemented: `Map`; `examples/world.rs`): no search along the ray, dense or sparse, tiles may be added and removed at any time
 - [ ] **Quadratic Bezier triangles** (implemented: `Patches`; `examples/shapes.rs`), also through corners with given normals
 - [ ] **Technical shapes** (implemented: `Rounds`, `turned`, `beveled`; `examples/shapes.rs`): flat faces, cylinders, cones, spheres and parts of tori, every corner with its own rounding
+- [ ] **Smooth sheets of quadratic triangles with uneven knots** (implemented: `sheet`; "quadratic triangles" in `examples/nurbs.rs`; DESIGN.md 5.8), heights by one square root per pixel
+- [ ] Reject hidden pixels of ray-traced parts early: draw from near to far in a few groups and test against a copy of the depth. Measured: exact depth costs little itself, but losing early rejection costs 5x (Intel) and 2.3x (NVIDIA) for 480 tori in 12 layers; `depth_greater` did not help
 - [ ] **B-spline and NURBS surfaces** met by the ray (implemented: `spline`, `Quads`; `examples/nurbs.rs`; DESIGN.md 5.7). Trimming only when a program needs it
 - [ ] **Bounding boxes for picking and selecting** (implemented: `Bvh`). Measured per ray, tree against plain loop: 1000 spheres 0.3 / 2 us, 10,000: 0.4 / 21 us, 200,000: 1.1 / 418 us. Original condition: **only after a measurement** shows that the plain loop is too slow (`common/maps/kBoxes.h`, `FireCore/web/common_js/Buckets.js`)
 

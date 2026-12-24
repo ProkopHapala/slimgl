@@ -21,7 +21,7 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 - 3D draw order: solid, then lines, then translucent.
 
 ## Checking
-- `cargo test --release` after every change. `tests/checks.rs` prints real numbers; when one is wrong, find the cause. Do not loosen the limit.
+- `cargo test --release` after every change (one 3D check alone: `cargo test --release --test checks -- sheets`). `tests/checks.rs` prints real numbers; when one is wrong, find the cause. Do not loosen the limit.
 - Look at the pictures too: `debug/checks/*.png`, and `cargo run --release --example truss -- --shot debug/examples/truss.png --frames 220`.
 - Both GPUs: prefix with `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia` for NVIDIA. Without compute: `MESA_GL_VERSION_OVERRIDE=3.3`.
 - Real mouse and keyboard without disturbing the desktop: start `Xvfb :97 -screen 0 1100x700x24 +extension GLX` and send events with libXtst.
@@ -41,7 +41,7 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 | `src/field.rs` | `Field`: heatmap, contours, surface; colour ramps |
 | `src/solid.rs` | `Solids`: quadrics and quartics drawn exactly |
 | `src/round.rs` | `Rounds`: turned parts and bevelled bodies with exact round edges |
-| `src/patch.rs` | `Patches`: quadratic Bezier triangles met by the ray, no mesh |
+| `src/patch.rs` | `Patches`: quadratic Bezier triangles met by the ray, no mesh; `sheet`: smooth surfaces of them with uneven knots |
 | `src/nurbs.rs` | `Quads`: B-spline and NURBS surfaces met by the ray, no mesh |
 | `src/map.rs` | `Map`: static height maps from above or at limited tilt, dense or sparse |
 | `src/sdf.rs` | signed distances on CPU and in GLSL, ray marching |

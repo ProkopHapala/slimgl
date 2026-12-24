@@ -289,7 +289,7 @@ A pixel solves for its own point. Nothing is triangulated and only a few numbers
 | `Field::relief` | heights in any view, also nearly flat ones | walk down a pyramid of maxima, then the exact bilinear cell |
 | `Solids` | whole ellipsoids, tori, saddles, ... | polynomial of degree 2 or 4 |
 | `Rounds` | a line or an arc turned around an axis | degree 2 (cylinder, cone, sphere, disc) or 4 (torus) |
-| `Patches` | quadratic Bezier triangle | Newton if at most one hit is possible, else degree 4 |
+| `Patches` | quadratic Bezier triangle, also smooth sheets of them, see 5.8 | heights over a plane: degree 2; else Newton if at most one hit is possible, else degree 4 |
 | `Quads` | B-spline and NURBS surfaces, see 5.7 | Newton in nearly flat pieces |
 
 **Limited tilt.** The height under the ray minus the height of the ray falls steadily as long as the ground is less steep than the ray, so there is exactly one solution and no search is needed. `Map::tilt(camera)` returns the steepest ground divided by the steepness of the ray: below 1 the picture is exact, above 1 hidden parts may show and `relief` is the right tool.
@@ -304,7 +304,7 @@ A pixel solves for its own point. Nothing is triangulated and only a few numbers
 
 **Seams between Bezier triangles.** Three things made single-pixel holes. They are recorded here because any other patch type will meet them:
 1. Two solutions with the same parameter are a double root, and rounding removes its change of sign. Extremes that almost touch zero are therefore tried too, and Newton decides.
-2. A root exactly on the common edge may fall just outside 0..1 for both neighbours. The search range is a little wider than the patch.
+2. A root exactly on the common edge may fall just outside 0..1 for both neighbours. The search range is therefore wider than the patch, by at least the largest margin of no. 3 (0.02); with 0.001 tiny triangles seen at 3 degrees still had holes.
 3. The GPU places corners to 1/256 pixel, so the rays of two neighbours differ. The margin at the edge is that shift expressed in the parameters of the patch: invisible from the front, larger from the side.
 
 ### 5.7 B-spline and NURBS surfaces (`Quads`)
@@ -326,6 +326,40 @@ A pixel solves for its own point. Nothing is triangulated and only a few numbers
 **Time** at 640x480 (Intel / NVIDIA GTX 1650): sphere 1.9 / 1.0 ms, sheet of 81 patches 1.2 / 0.7 ms, of 2209 patches 1.4 / 0.6 ms. Changing a surface: 1.5-2.5 us per piece on the CPU. Drawing times on Intel vary by a factor of 2 between runs. Glass costs several times more, because `Layers` draws once per layer.
 
 **Not done:** trimming (holes cut by curves; an inside test in u, v from a small signed distance texture would reuse the text shader), picking on the CPU, textures. To be added when a program needs them.
+
+### 5.8 Smooth surfaces of quadratic triangles with uneven knots (`sheet`)
+
+**Idea of the user:** what makes NURBS useful is mostly the "non-uniform" part, not the cubic part. Quadratic triangles have an exact solution, so build uneven splines from them. Curvature jumps at the seams, as it does where a line meets a circle, and that looks good in practice.
+
+**Why triangles and not quadratic squares.** A square patch of degree 2 along u and v contains the term u^2 v^2. A ray can meet it 8 times and there is no formula. A quadratic triangle is met at most 4 times.
+
+**Construction.** Control points form a grid, with one point in each cell of the knots (at its middle), as in a B-spline of degree 2.
+1. At each corner of the grid the four surrounding points are interpolated bilinearly. This gives the point of the surface and its two slopes there.
+2. Each cell is cut along both diagonals into four triangles. All their control points follow from the corners: the middle of an edge lies on the tangent planes of both its ends, and the centre is the mean of the four points halfway to it.
+3. Tangent planes then agree across every edge, for any widths of the cells. Checked in double precision: the points required to be equal differ by 2e-15.
+
+Knots are given as for `spline` with degree 2, so the two can be exchanged. Repeated knots at the ends make the surface reach the outer points; a repeated knot inside makes a sharp fold. The surface is close to the B-spline of the same points but not identical.
+
+**One equation of degree 2 for heights.** If all quadratic terms point along one direction n, which holds for every spline of heights over a plane, then u and v grow evenly along the ray and only the height is quadratic. The ray then needs one square root: no Newton, no quartic. `Patches::set` recognizes such triangles itself. A free surface, where the points also move sideways, needs the general solver.
+
+**Why Newton remains in the general solver.** Two equations of degree 2 in u and v become one of degree 4. Its roots are themselves found by iteration between the extremes, so the formula is not cheaper than Newton, and it loses digits at double roots. Newton is used where one hit is certain and the patch is bent little: the seen area per u, v varies by less than a factor of 2. In stronger bent ones it sometimes settled on a solution outside of the triangle, which left holes inside of it. The quartic gives the starts elsewhere.
+
+**Time** in ms at 640x480, the same control points, Intel / NVIDIA GTX 1650 (times vary by a factor of up to 2 between runs):
+
+| | one square root | Newton + quartic | always quartic | `Quads`, degree 2 |
+|---|---|---|---|---|
+| heights, 324 triangles, from above | 0.8-1.0 / 0.06-0.09 | 1.3 / 0.18 | 1.1 / 0.38 | 1.2 / 0.4-0.6 |
+| heights, 324 triangles, from the side | 0.15 / 0.06-0.09 | 0.5 / 0.29 | 0.7 / 0.38 | 1.8-2.4 / 0.6-0.9 |
+| heights, 8836 triangles, from the side | 0.6-0.7 / 0.25 | 0.9 / 0.42 | 1.4 / 0.44 | 1.7-2.4 / 0.5 |
+| free surface, 324 triangles, from the side | - | 0.4-0.6 / 0.2 | 1.0 / 0.26 | 2.0-2.6 / 0.6 |
+
+With thousands of small triangles the corners cost more than the pixels, so the solver matters less.
+
+**With the other shapes.** Lines, circles, cones, quadrics and these triangles all have degree 2, and share depth, light and glass. But only parabolic arcs are exact here. An exact circle needs weights. The general equation would stay of degree 4 with them. Weights are not implemented: exact arcs already come from `Rounds` and `Solids`. A triangle joined to them touches the tangent planes at its corners, but between the corners it follows a parabola, not the circle.
+
+**Checked** on both GPUs and with GL 3.3: heights, turned heights and free surfaces of 196 and 8836 triangles with uneven knots. Tangent planes at common edges differ by at most 0.04 degrees, drawn points are at most 4e-4 off a triangulation of the same surface, no holes in 60 views each.
+
+**What did not work:** the quartic whenever Newton ends outside (twice the time, wrong layers in glass); bringing Newton back into the triangle (more holes); two shaders for the general solver, as in 5.7. Here drawing everything twice cost more than the smaller shader saved (8836 triangles on Intel: 1.7 instead of 0.9 ms).
 
 ## 6. Existing code to reuse
 
