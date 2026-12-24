@@ -1,0 +1,20 @@
+[package]
+name = "slimgl-player"
+version = "0.1.0"
+edition = "2021"
+description = "Runs slimgl demos written as Rhai scripts; a saved script is reloaded at once"
+license = "MIT"
+publish = false
+
+[dependencies]   # Rhai only here, the library stays without dependencies: ../DESIGN.md section 13
+slimgl = { path = ".." }
+rhai = { version = "=1.26.0", default-features = false, features = ["std", "f32_float", "only_i32", "no_custom_syntax"] }
+
+[workspace]
+
+[profile.release]
+opt-level = 2
+lto = "fat"
+panic = "unwind"   # a wrong value in a script must not close the player
+codegen-units = 1
+strip = true

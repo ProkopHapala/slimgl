@@ -56,3 +56,4 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 | `src/dome.rs` | `Dome`: everything far away in tiles of pictures with depth around the player, renewed a few strips per frame; `Dome::soft` for clouds |
 | `src/files.rs` | file dialog made of ordinary widgets |
 | `src/font.bin` | made by `probes/fontgen/sdf.py` |
+| `player/` | separate crate, the only one with a dependency (Rhai): runs demos written as scripts, `player/demos/*.rhai`; `src/api.rs`: what scripts can call. DESIGN.md 13 |

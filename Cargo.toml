@@ -18,7 +18,7 @@ name = "checks"
 harness = false
 
 [workspace]
-exclude = ["probes"]
+exclude = ["probes", "player"]
 
 [profile.release]
 opt-level = 2

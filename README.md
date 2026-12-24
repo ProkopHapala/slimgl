@@ -81,6 +81,14 @@ Run from this folder, for example `cargo run --release --example shapes`:
 
 All except `bench` accept `--shot file.png --frames N --size WxH`: they run hidden, save the last frame and print frame times.
 
+### Demos as scripts
+
+`player/` runs demos written in [Rhai](https://rhai.rs). Save the script and the running scene changes; the sliders keep their values. It is a separate crate, the library itself has no dependencies.
+
+```
+cargo run --release --manifest-path player/Cargo.toml
+```
+
 ## Vector types
 
 The interface uses plain arrays (`[f32; 3]`, `&[[f32; 4]]`). Your own `#[repr(C)]` vectors pass without copying through `bytemuck::cast_slice`.
