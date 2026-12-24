@@ -519,11 +519,11 @@ Check `steady`, thin bars and a wheel, against the mean of 64 shifted pictures. 
 
 **Rockets:** the same sheets, 4 per plane; smoke is a list of soft balls, at most 4000, thinner where something solid is inside.
 
-### 5.14 Materials for molecules and all other shapes (`Material`, plan)
+### 5.14 Materials for molecules and all other shapes (`Material`)
 
-**Now:** every shape (spheres, sticks, `Solids`, `Rounds`, `Patches`, `Quads`, `Mesh`, `Field`, `March`) calls the same `shade(n)`: one dull light. The materials of the flight example live in that example only.
+**Before:** every shape (spheres, sticks, `Solids`, `Rounds`, `Patches`, `Quads`, `Mesh`, `Field`, `March`) calls the same `shade(n)`: one dull light. The materials of the flight example live in that example only.
 
-**Plan:** one function `lit(colour, normal, ray)` in the common shader code instead of `shade`, for all of them.
+**Now:** one function `lit(colour, normal, ray)` in the common shader code instead of `shade`, for all of them.
 - `gl.material.set(Some(Material { rough, metal, coat }))` before drawing, like the states of `Layers` and `Slabs`; `None` is the light of today, with exactly the same pixels. No new argument in any `draw`, no new data per atom.
 - Same formulas as in 5.13: GGX, Schlick, Karis' fit, an optional clear coat.
 - **What the mirror shows.** A molecule has no sky. Without `cam.sun` a studio moves with the camera: a large soft lamp above on the left, a weak one on the right, light ceiling, dark floor. With `cam.sun` it is a plain sky and ground.
@@ -531,7 +531,9 @@ Check `steady`, thin bars and a wheel, against the mean of 64 shifted pictures. 
 
 **Not included:** shadows between atoms. For large molecules these help the eye more than any gloss (darkening of cavities as in QuteMol). A separate step, from the depth picture.
 
-**Check:** `None` changes no pixel; the light sent back by a white ball never exceeds what comes in; time for many atoms with and without.
+**Checked** (`materials`), Intel, NVIDIA and GL 3.3: `None` changes no pixel. Balls drawn by `GraphView`, `Solids`, `Rounds` and `March` agree within 10 of 255, as do plates by `Quads`, `Patches` and `Mesh`. The lamp appears within a pixel of its place. At most as much light comes back as goes in. 100,000 balls: Intel 1.3-2.2 ms dull, 5.2 with a material; NVIDIA 0.7 and 1.2-1.4.
+
+`examples/molecules.rs` has the choice dull, plastic, lacquer, metal. The flight keeps its own painter, because its mirror shows clouds and fields.
 
 ## 6. Existing code to reuse
 

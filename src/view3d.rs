@@ -17,6 +17,9 @@ pub struct Camera {
 }
 /// Views along the axes, as in rusty_space_rocks: xy from +z with y up, xz from -y and yz from +x with z up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum View { Xy, Xz, Yz }
+/// How a surface sends light back, for everything drawn while `gl.material` holds it. `rough`: 0 mirror .. 1 chalk; `metal`: 0 plastic, 1 metal, whose reflections have its colour; `coat`: 1 = clear lacquer on top. All from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)] pub struct Material { pub rough: f32, pub metal: f32, pub coat: f32 }
+impl Material { pub const PLASTIC: Material = Material { rough: 0.4, metal: 0., coat: 0. }; pub const LACQUER: Material = Material { rough: 0.5, metal: 0., coat: 1. }; pub const METAL: Material = Material { rough: 0.25, metal: 1., coat: 0. }; }
 impl Default for Camera { fn default() -> Self { Self::new() } }
 impl Camera {
     pub fn new() -> Camera { Camera { target: [0.; 3], rot: [0., 0., 0., 1.], zoom: 10., persp: false, fov: 0.7, center: [0.; 3], radius: 10., x: 0., y: 0., w: 1., h: 1., shift_x: 0., shift_y: 0., sun: None } }
@@ -74,7 +77,7 @@ impl Camera {
         Event::Wheel { dy, .. } => { self.zoom = (self.zoom * 0.9f32.powf(dy)).clamp(self.radius * 1e-4, self.radius * 1e3); true }
         Event::KeyDown { key, .. } if key == b'p' as i32 => { self.persp = !self.persp; true }
         _ => false } }
-    pub(crate) fn set(&self, gl: &Gl, s: &Shader) { gl.viewport([self.x, self.y, self.w, self.h].map(|x| x as i32)); if let Some(l) = gl.layer.get() { gl.bind_id(6, l[0]); gl.bind_id(7, l[1]); } let mut cut = [-f32::MAX, f32::MAX, gl.layer.get().is_some() as i32 as f32]; if let (Some((r, z)), None) = (gl.slab.get(), gl.layer.get()) { cut = [r[0], r[1], (z != 0) as i32 as f32]; if z != 0 { gl.bind_id(7, z); } assert!(s.at("Slab") >= 0, "Slabs::draw: this kind of thing would be drawn once for every slab; only Solids, Rounds, Patches, Quads and March belong there, draw the rest before"); } s.bind().v3("Slab", cut).v3("Sun", self.sun.map_or([0.; 3], unit)).f("Lm", gl.layer.get().is_some() as i32 as f32).i("Lp", 6).i("Ls", 7).m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
+    pub(crate) fn set(&self, gl: &Gl, s: &Shader) { gl.viewport([self.x, self.y, self.w, self.h].map(|x| x as i32)); if let Some(l) = gl.layer.get() { gl.bind_id(6, l[0]); gl.bind_id(7, l[1]); } let mut cut = [-f32::MAX, f32::MAX, gl.layer.get().is_some() as i32 as f32]; if let (Some((r, z)), None) = (gl.slab.get(), gl.layer.get()) { cut = [r[0], r[1], (z != 0) as i32 as f32]; if z != 0 { gl.bind_id(7, z); } assert!(s.at("Slab") >= 0, "Slabs::draw: this kind of thing would be drawn once for every slab; only Solids, Rounds, Patches, Quads and March belong there, draw the rest before"); } let m = gl.material.get().map_or([0.; 4], |m| [m.rough, m.metal, m.coat, 1.]); assert!(m.iter().all(|x| (0. ..=1.).contains(x)), "Material: rough, metal and coat go from 0 to 1, got {:?}", &m[..3]); s.bind().v4("Mat", m).v3("Slab", cut).v3("Sun", self.sun.map_or([0.; 3], unit)).f("Lm", gl.layer.get().is_some() as i32 as f32).i("Lp", 6).i("Ls", 7).m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
 }
 #[allow(unused)] use sys::RIGHT;
 
@@ -82,6 +85,14 @@ pub(crate) const COM: &str = "
 uniform mat4 VP; uniform vec3 Eye,Fwd,Rt,Up; uniform vec4 Vp; uniform vec3 Slab,Sun;
 vec3 dirTo(vec3 p){ return Vp.z>.5?normalize(p-Eye):Fwd; }
 float shade(vec3 n){ if(Sun!=vec3(0)) return .45+.12*n.z+.5*max(dot(n,Sun),0.); vec3 v=vec3(dot(n,Rt),dot(n,Up),-dot(n,Fwd)); return .35+.65*max(dot(v,vec3(.30,.50,.81)),0.); }
+/* Light on a material, Mat: rough, metal, coat, on. Off: only `shade`. The mirror shows sky and ground, or without a sun a studio that moves with the eye. Colours of light until the last line. a: how blurred */
+uniform vec4 Mat;
+vec3 mirror(vec3 r,float a){ if(Sun!=vec3(0)){ float h=.03+.4*a; return mix(vec3(.17,.16,.14),mix(vec3(.72,.80,.90),vec3(.20,.36,.70),sqrt(max(r.z,0.))),smoothstep(-h,h,r.z)); }
+  vec3 v=vec3(dot(r,Rt),dot(r,Up),-dot(r,Fwd)), L=vec3(.30,.50,.81), M=vec3(-.75,.15,.64); float e=.02+.9*a, l=dot(v,L), s=.34/(.34+.5*e), m=max(dot(v,M),0.), b=1.-smoothstep(.34-.5*e,.34+.5*e,length(v-L*l)); return mix(vec3(.10,.10,.11),vec3(.60,.63,.68),smoothstep(-.7-a,.9+a,v.y))+vec3(4.2,4.1,3.9)*(l>0.?b*s*s:0.)+vec3(.35,.40,.50)*pow(m,mix(30.,3.,a)); }
+vec2 whole(float a,float nv){ /* share of light from everywhere that comes back: f0 x + y (Karis) */ vec4 k=a*vec4(-1,-.0275,-.572,.022)+vec4(1,.0425,1.04,-.04); float q=min(k.x*k.x,exp2(-9.28*nv))*k.x+k.y; return vec2(-1.04,1.04)*q+k.zw; }
+float grains(vec3 n,vec3 h,float nv,float nl,float a){ /* GGX with its shadows */ float c=max(dot(n,h),0.), d=c*c*(a*a-1.)+1.; return a*a/(3.1416*d*d)*.25/mix(nl*nv,1.,.5*a+.05)*nl; }
+vec3 lit(vec3 c,vec3 n,vec3 d){ float s=shade(n); if(Mat.w<.5) return c*s; c*=c; float nv=clamp(-dot(n,d),.02,1.), a=Mat.x; vec3 r=reflect(d,n), f=mix(vec3(.04),c,Mat.y); vec2 w=whole(a,nv); vec3 o=c*s*s*(1.-Mat.y)*(1.-.04*w.x-w.y)+mirror(r,a)*(f*w.x+w.y); float k=Mat.z*(.04+.96*pow(1.-nv,5.));
+  if(Sun!=vec3(0)){ float nl=max(dot(n,Sun),0.); vec3 h=normalize(Sun-d); float p=pow(1.-max(dot(h,Sun),0.),5.); o+=2.2*(f+(1.-f)*p)*min(grains(n,h,nv,nl,a*a),12.); o=o*(1.-k)+mirror(r,0.)*k+Mat.z*2.2*(.04+.96*p)*min(grains(n,h,nv,nl,.004),60.); } else o=o*(1.-k)+mirror(r,0.)*k; return sqrt(min(o,1.)); }
 vec4 unpack(uint c){ return vec4(c>>16&255u,c>>8&255u,c&255u,c>>24)/255.; }
 /* gl_Position of a corner p of a box whose nearest point lies t beyond o along the view (t < 0: before it): at the depth of that point, so that `hidden` can reject pixels at once. Outside of the picture if the box belongs to another slab, see `Slabs`. */
 vec4 place(vec3 p,vec3 o,float t){ t-=1e-3*abs(t); float s=dot(Fwd,o)+t; if(s<Slab.x||s>=Slab.y) return vec4(2,2,2,1); vec4 v=VP*vec4(p,1), n=VP*vec4(o+Fwd*t,1); v.z=v.w*(n.w>0.?clamp(n.z/n.w-1e-6,-1.,1.):-1.); return v; }\n";
@@ -98,7 +109,7 @@ void main(){ c=at(P,int(a.x)); c.w*=Rs; col=unpack(a.y); q=vec2(gl_VertexID&1,gl
   vec3 u=normalize(cross(d,abs(dot(d,Up))<.99?Up:Rt)), v=cross(u,d); wp=c.xyz+(u*q.x+v*q.y)*s; gl_Position=VP*vec4(wp,1); }";
 const RIMD: &str = "float rimd(vec2 q){ float r=length(q); return (r-1.)/max(length(vec2(dFdx(r),dFdy(r))),1e-9); }\n"; // pixels outside the silhouette |q|=1
 const SPH_F: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; uniform float Sm; out vec4 o;
-void main(){ if(Sm>0.&&rimd(q)>-Sm) discard; vec3 d=dirTo(wp), p=wp-c.xyz; float b=dot(p,d), k=b*b-dot(p,p)+c.w*c.w; if(k<0.) discard; k=sqrt(k); vec3 h=p-d*(b+k); float f=1.; if(zof(h+c.xyz)<=was()){ h=p-d*(b-k); f=-1.; } /* its back side, for `Layers` */ setDepth(h+c.xyz); o=vec4(col.rgb*shade(h/c.w*f),col.a); }";
+void main(){ if(Sm>0.&&rimd(q)>-Sm) discard; vec3 d=dirTo(wp), p=wp-c.xyz; float b=dot(p,d), k=b*b-dot(p,p)+c.w*c.w; if(k<0.) discard; k=sqrt(k); vec3 h=p-d*(b+k); float f=1.; if(zof(h+c.xyz)<=was()){ h=p-d*(b-k); f=-1.; } /* its back side, for `Layers` */ setDepth(h+c.xyz); o=vec4(lit(col.rgb,h/c.w*f,d),col.a); }";
 const GLOW_F: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; out vec4 o; void main(){ float r=dot(q,q); if(r>1.) discard; o=vec4(col.rgb,col.a*(1.-r)*(1.-r)); }";
 
 // Sticks and arrows: 14-vertex strip of a bounding box, back faces only, then an exact capped cone (after Inigo Quilez, iCappedCone).
@@ -111,7 +122,7 @@ const STK_F: &str = "in vec3 wp; flat in vec3 A,B; flat in vec2 R; flat in vec4 
 void main(){ vec3 rd=dirTo(wp), ba=B-A; float ra=R.x,rb=R.y,m0=dot(ba,ba); vec3 ro=wp-rd*(sqrt(m0)+4.*max(ra,rb)), oa=ro-A, ob=ro-B; float m1=dot(oa,ba),m2=dot(rd,ba),m3=dot(rd,oa),m5=dot(oa,oa),m9=dot(ob,ba),t=-1.; vec3 n;
   if(m1<0.&&m2>0.){ vec3 e=oa-rd*(m1/m2); if(dot(e,e)<ra*ra){ t=-m1/m2; n=-ba/sqrt(m0); } } else if(m9>0.&&m2<0.){ vec3 e=ob-rd*(m9/m2); if(dot(e,e)<rb*rb){ t=-m9/m2; n=ba/sqrt(m0); } }
   if(t<0.){ float rr=ra-rb,hy=m0+rr*rr,k2=m0*m0-m2*m2*hy,k1=m0*m0*m3-m1*m2*hy+m0*ra*rr*m2,k0=m0*m0*m5-m1*m1*hy+m0*ra*(rr*m1*2.-m0*ra),h=k1*k1-k2*k0; if(h<0.) discard; t=(-k1-sqrt(h))/k2; float y=m1+t*m2; if(y<0.||y>m0) discard; n=normalize(m0*(m0*(oa+t*rd)+rr*ba*ra)-ba*hy*y); }
-  vec3 p=ro+t*rd; setDepth(p); vec4 c=dot(p-A,ba)<.5*m0?ca:cb; o=vec4(c.rgb*shade(n),c.a); }";
+  vec3 p=ro+t*rd; setDepth(p); vec4 c=dot(p-A,ba)<.5*m0?ca:cb; o=vec4(lit(c.rgb,n,rd),c.a); }";
 
 // Soft outlines: the solid pass stops half a pixel (uniform Sm) inside the exact silhouette; then a fringe of falling coverage, up to half a
 // pixel outside, is blended over everything solid, without writing depth. The fringe also reaches 1 px further in, below the solid part: no gaps.
@@ -119,13 +130,13 @@ void main(){ vec3 rd=dirTo(wp), ba=B-A; float ra=R.x,rb=R.y,m0=dot(ba,ba); vec3 
 const PT_SV: &str = "layout(location=0) in uvec2 a; uniform float Rs,Ow; out vec3 wp; out vec2 q; flat out vec4 c; flat out vec4 col;
 void main(){ c=at(P,int(a.x)); c.w*=Rs; col=unpack(a.y); vec3 d=dirTo(c.xyz); float s=c.w; if(Vp.z>.5){ float l=length(c.xyz-Eye); s=l>c.w*1.0001?s*l/sqrt(l*l-c.w*c.w):0.; }
   float k=s*pxw(VP*vec4(c.xyz,1)); if(k<=0.){ gl_Position=vec4(2,2,2,1); return; } if(Ow<=0.) col.a*=min(k,1.); q=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*(1.+(1.+Ow)/k); vec3 u=normalize(cross(d,abs(dot(d,Up))<.99?Up:Rt)), v=cross(u,d); wp=c.xyz+(u*q.x+v*q.y)*s; gl_Position=VP*vec4(wp,1); }";
-const PT_SF: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; uniform float Ow; out vec4 o; void main(){ float d=rimd(q), a=min(.5-d,1.); if(Ow>0.){ a=clamp(Ow+.5-d,0.,1.); if(d<-.5||a<=0.) discard; o=vec4(col.rgb,col.a*a); return; } if(d<-1.5||a<=0.) discard; o=vec4(col.rgb*shade(normalize(wp-c.xyz)),col.a*a); }";
+const PT_SF: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; uniform float Ow; out vec4 o; void main(){ float d=rimd(q), a=min(.5-d,1.); if(Ow>0.){ a=clamp(Ow+.5-d,0.,1.); if(d<-.5||a<=0.) discard; o=vec4(col.rgb,col.a*a); return; } if(d<-1.5||a<=0.) discard; o=vec4(lit(col.rgb,normalize(wp-c.xyz),dirTo(wp)),col.a*a); }";
 // Both silhouette lines of a capped cone. Contact angle f from the direction v towards the eye: cos f = (r - tan(slope) t.x)/|t_perp|, without r in orthographic projection.
-const STK_S: &str = "out float e,t; out vec3 n; flat out vec4 ca,cb; bool rim(vec3 p,float r,vec3 x,float tb,float side,out vec3 q,out vec3 m){ vec3 T=Vp.z>.5?Eye-p:-Fwd; float tx=dot(T,x); vec3 v=T-x*tx; float D=length(v), c=((Vp.z>.5?r:0.)-tb*tx)/max(D,1e-9); if(D<1e-6||abs(c)>=1.) return false; v/=D; vec3 o=v*c+cross(x,v)*side*sqrt(1.-c*c); q=p+o*r; m=normalize(o+x*tb); return true; }
+const STK_S: &str = "out float e,t; out vec3 n,wq; flat out vec4 ca,cb; bool rim(vec3 p,float r,vec3 x,float tb,float side,out vec3 q,out vec3 m){ vec3 T=Vp.z>.5?Eye-p:-Fwd; float tx=dot(T,x); vec3 v=T-x*tx; float D=length(v), c=((Vp.z>.5?r:0.)-tb*tx)/max(D,1e-9); if(D<1e-6||abs(c)>=1.) return false; v/=D; vec3 o=v*c+cross(x,v)*side*sqrt(1.-c*c); q=p+o*r; m=normalize(o+x*tb); return true; }
 void box(vec3 a,vec3 b,float ra,float rb){ gl_Position=vec4(2,2,2,1); int i=gl_VertexID, k=i<5?min(i,3):max(i,6)-6; float side=i<5?-1.:1., l=length(b-a); if(l<1e-9) return; vec3 x=(b-a)/l,A,B,na,nb; float tb=(ra-rb)/l; if(!rim(a,ra,x,tb,side,A,na)||!rim(b,rb,x,tb,side,B,nb)) return;
   vec4 p=VP*vec4(A,1),q=VP*vec4(B,1); float dp=p.z+p.w,dq=q.z+q.w,tp=0.,tq=1.; if(dp<0.&&dq<0.) return; if(dp<0.){ tp=dp/(dp-dq); p=mix(p,q,tp); } else if(dq<0.){ tq=1.-dq/(dq-dp); q=mix(q,p,dq/(dq-dp)); }
-  vec2 d=(q.xy/q.w-p.xy/p.w)*Vp.xy; float dl=length(d); if(dl<1e-6) return; d/=dl; bool f=(k&1)==0; e=float(k>>1)*2.-1.5; t=f?tp:tq; n=f?na:nb; vec4 h=f?p:q; float w=min(2.*max(ra,rb)*pxw(h),1.); ca.a*=w; cb.a*=w; gl_Position=h+vec4(vec2(d.y,-d.x)*side*e*2./Vp.xy*h.w,0,0); }\n";
-const STK_SF: &str = "in float e,t; in vec3 n; flat in vec4 ca,cb; out vec4 o; void main(){ vec4 c=t<.5?ca:cb; o=vec4(c.rgb*shade(normalize(n)),c.a*min(.5-e,1.)); }";
+  vec2 d=(q.xy/q.w-p.xy/p.w)*Vp.xy; float dl=length(d); if(dl<1e-6) return; d/=dl; bool f=(k&1)==0; e=float(k>>1)*2.-1.5; t=f?tp:tq; n=f?na:nb; wq=f?A:B; vec4 h=f?p:q; float w=min(2.*max(ra,rb)*pxw(h),1.); ca.a*=w; cb.a*=w; gl_Position=h+vec4(vec2(d.y,-d.x)*side*e*2./Vp.xy*h.w,0,0); }\n";
+const STK_SF: &str = "in float e,t; in vec3 n,wq; flat in vec4 ca,cb; out vec4 o; void main(){ vec4 c=t<.5?ca:cb; o=vec4(lit(c.rgb,normalize(n),dirTo(wq)),c.a*min(.5-e,1.)); }";
 
 // Segments with a width in pixels. Clipped at the near plane before the divide.
 const SEG_BODY: &str = "out float e; flat out float hw; out vec4 col;
@@ -235,7 +246,7 @@ unsafe impl Pod for Vert {}
 pub struct Mesh { gl: Rc<Gl>, none: Array4, sh: Shader, buf: VBuf, v: Vec<Vert>, translucent: bool, /** model to world */ pub model: M4 }
 impl Mesh {
     pub fn new(gl: &Rc<Gl>) -> Mesh { let v = format!("{COM}layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in uint c; uniform mat4 M; uniform sampler2D I; uniform float Im; out vec3 N,W; out vec4 col; vec3 rot(vec4 q,vec3 v){{ vec3 t=2.*cross(q.xyz,v); return v+q.w*t+cross(q.xyz,t); }}
-void main(){{ vec4 w=M*vec4(p,1); N=mat3(cross(M[1].xyz,M[2].xyz),cross(M[2].xyz,M[0].xyz),cross(M[0].xyz,M[1].xyz))*n; /* right also when scaled unevenly */ if(Im>.5){{ int i=gl_InstanceID*2; vec4 a=texelFetch(I,ivec2(i&1023,i>>10),0), q=texelFetch(I,ivec2((i&1023)+1,i>>10),0); w.xyz=a.xyz+rot(q,w.xyz)*a.w; N=rot(q,N); }} W=w.xyz; col=unpack(c); gl_Position=VP*w; }}"); let f = format!("{COM}{LAYER}in vec3 N,W; in vec4 col; out vec4 o; void main(){{ layer(gl_FragCoord.z); vec3 n=normalize(N); if(dot(n,dirTo(W))>0.) n=-n; o=vec4(col.rgb*shade(n),col.a); }}");
+void main(){{ vec4 w=M*vec4(p,1); N=mat3(cross(M[1].xyz,M[2].xyz),cross(M[2].xyz,M[0].xyz),cross(M[0].xyz,M[1].xyz))*n; /* right also when scaled unevenly */ if(Im>.5){{ int i=gl_InstanceID*2; vec4 a=texelFetch(I,ivec2(i&1023,i>>10),0), q=texelFetch(I,ivec2((i&1023)+1,i>>10),0); w.xyz=a.xyz+rot(q,w.xyz)*a.w; N=rot(q,N); }} W=w.xyz; col=unpack(c); gl_Position=VP*w; }}"); let f = format!("{COM}{LAYER}in vec3 N,W; in vec4 col; out vec4 o; void main(){{ layer(gl_FragCoord.z); vec3 n=normalize(N), d=dirTo(W); if(dot(n,d)>0.) n=-n; o=vec4(lit(col.rgb,n,d),col.a); }}");
         Mesh { gl: gl.clone(), none: Array4::new(gl, 1), sh: Shader::new(gl, &v, &f), buf: VBuf::new(gl, &[Attr::F(3), Attr::F(3), Attr::U(1)], false), v: vec![], translucent: false, model: M4_ID } }
     pub fn clear(&mut self) { self.v.clear(); self.translucent = false; }
     /// Triangle with a normal and colour per vertex.

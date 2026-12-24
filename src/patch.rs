@@ -53,7 +53,7 @@ void main(){ hidden(); D=dirTo(wp); Was=was(); float dist=length(wp-Eye); Lim=Vp
   if(best<-1e29) discard; vec2 p=bu; vec3 N=normalize(cross(Pu+2.*Uu*p.x+Uv*p.y,Pv+2.*Vv*p.y+Uv*p.x)); if(dot(N,D)>0.) N=-N; setDepth(wp+D*best);
 #ifdef PAINT\n  o=paint(wp+D*best,N,col,px); return;
 #endif
-  o=vec4(col.rgb*shade(N),col.a); }";
+  o=vec4(lit(col.rgb,N,D),col.a); }";
 // All quadratic terms along one direction n, as in any spline of heights over a plane: S = A + Pu u + Pv v + n q(u,v). In the coordinates Pu, Pv, n of the patch u and v grow evenly along the ray,
 // so height = q(u,v) is one quadratic equation for the distance. M: into these coordinates; q = k.x u^2 + k.y v^2 + k.z u v.
 const PV: &str = "layout(location=0) in vec4 a; layout(location=1) in vec4 b; layout(location=2) in vec4 c; layout(location=3) in vec4 ab; layout(location=4) in vec4 bc; layout(location=5) in vec4 ca; out vec3 wp; flat out vec3 A,k,NL; flat out mat3 M; flat out vec4 col;
@@ -67,7 +67,7 @@ void main(){ hidden(); float dist=length(wp-Eye), shift=Vp.w*(Vp.z>.5?dist*Pd:1.
 #ifdef PAINT
   o=paint(wp+D*s,N,col,Vp.w*(Vp.z>.5?dist*Pd:1.)); return;
 #endif
-  o=vec4(col.rgb*shade(N),col.a); return; } } discard; }";
+  o=vec4(lit(col.rgb,N,D),col.a); return; } } discard; }";
 /// Many patches in one draw call. Colours with alpha < 255 need `Layers`.
 pub struct Patches { gl: Rc<Gl>, plane: Shader, sh: Shader, buf: [VBuf; 2], stage: [Vec<Patch>; 2], /** numbers for the painter, `U[8]` there */ pub u: [[f32; 4]; 8], paint: bool }
 impl Patches {

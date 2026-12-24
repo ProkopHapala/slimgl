@@ -38,7 +38,7 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 | `src/gpu.rs` | GL loader, `Shader`, `VBuf`, `Tex`, `Array4`, `Target`, timer, PNG |
 | `src/draw.rs` | 2D primitives, text, `Batch` |
 | `src/gui.rs` | widgets, layout, caching, input |
-| `src/view3d.rs` | `Camera`, `GraphView`, `Lines`, `Mesh`, picking |
+| `src/view3d.rs` | `Camera`, `Material` (light on all shapes), `GraphView`, `Lines`, `Mesh`, picking |
 | `src/field.rs` | `Field`: heatmap, contours, surface, ground coloured by a piece of GLSL (`painted`); colour ramps |
 | `src/solid.rs` | `Solids`: quadrics and quartics drawn exactly |
 | `src/round.rs` | `Rounds`: turned parts and bevelled bodies with exact round edges |

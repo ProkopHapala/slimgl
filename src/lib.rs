@@ -53,7 +53,7 @@ pub use patch::{sheet, Patch, Patches};
 pub use round::{Piece, Rounds};
 pub use solid::{Form, Solid, Solids};
 pub use sys::{Event, Keys, Window};
-pub use view3d::{Camera, GraphView, Lines, Mesh, PointStyle, Stick, Trails, View};
+pub use view3d::{Camera, GraphView, Lines, Material, Mesh, PointStyle, Stick, Trails, View};
 
 /// Opaque colour from `0xRRGGBB`.
 #[inline(always)] pub const fn rgb(c: u32) -> u32 { c | 0xFF00_0000 }

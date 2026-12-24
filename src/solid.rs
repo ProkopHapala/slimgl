@@ -74,7 +74,7 @@ void main(){ hidden(); vec3 d=dirTo(wp), e=M*(wp-O), g=M*d, a=(-1.-e)/g, b=(1.-e
       float x0=0., v0=k[0]; for(int i=0;i<4;i++){ float x1=1.; if(i<3){ float lo=i==0?0.:i==1?r1:r2, hi=i==0?r1:i==1?r2:1.; if(hi<=lo) continue; x1=cubic(lo,hi); if(x1<=x0) continue; } float v1=f4(x1); if(v0>0.!=v1>0.){ s=quartic(x0,x1); if(take(s)) break; s=2.; } x0=x1; v0=v1; } }
     if(!(s>=0.&&s<=1.)&&Was>=0.&&!open&&f4(1.)<=0.&&take(1.)){ s=1.; vec3 u=abs(e); n=u.x>u.y&&u.x>u.z?vec3(sign(e.x),0,0):u.y>u.z?vec3(0,sign(e.y),0):vec3(0,0,sign(e.z)); } /* leaving through a flat end */
     else { if(!(s>=0.&&s<=1.)) discard; vec3 z=p+q*s; n=4.*(dot(fw.xyz,z*z)+fw.w)*fw.xyz*z+((4.*fa.xyz*z+3.*fc.xyz)*z+2.*fb.xyz)*z+fl.xyz; } }
-  n=normalize(n*M); if((open||Was>=0.)&&dot(n,d)>0.) n=-n; vec3 h=wp+d*(t*(1.-s)); setDepth(h); o=vec4(col.rgb*shade(n),col.a); }";
+  n=normalize(n*M); if((open||Was>=0.)&&dot(n,d)>0.) n=-n; vec3 h=wp+d*(t*(1.-s)); setDepth(h); o=vec4(lit(col.rgb,n,d),col.a); }";
 
 /// A list of solids, drawn in one call. Upload only when they change.
 pub struct Solids { gl: Rc<Gl>, sh: Shader, buf: VBuf }

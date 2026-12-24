@@ -38,7 +38,7 @@ void main(){ hidden(); vec3 d=dirTo(wp), a=(Lo-wp)/d, b=(Hi-wp)/d, m=min(a,b); f
   if(z>=1.) discard; if(z>0.){ z=z*2.-1.; vec4 u=VP*vec4(wp,1), v=VP*vec4(d,0); t=max(t,(z*u.w-u.z)/(v.z-z*v.w)); if(Vp.z>.5) px=Vp.w*(far+t)*Pd; t+=px*.5; away=false; } /* `Layers`: on from the previous surface, but first clearly away from it, to either side */
  
   for(int i=0;;i++){ if(t>0.||i>=Steps) discard; vec3 p=wp+d*t; if(Vp.z>.5) px=Vp.w*(far+t)*Pd; c=map(p); if(!away){ if(abs(c.w)<px*.05){ t+=px*.5; continue; } away=true; side=sign(c.w); } c.w*=side; if(c.w<px*.05) break; t+=c.w*Relax; }
-  vec3 p=wp+d*t; vec2 e=vec2(px,-px)*.5; vec3 n=normalize(e.xyy*map(p+e.xyy).w+e.yyx*map(p+e.yyx).w+e.yxy*map(p+e.yxy).w+e.xxx*map(p+e.xxx).w); if(Lm>.5&&dot(n,d)>0.) n=-n; setDepth(p); o=vec4(c.rgb*shade(n),Al); }";
+  vec3 p=wp+d*t; vec2 e=vec2(px,-px)*.5; vec3 n=normalize(e.xyy*map(p+e.xyy).w+e.yyx*map(p+e.yyx).w+e.yxy*map(p+e.yxy).w+e.xxx*map(p+e.xxx).w); if(Lm>.5&&dot(n,d)>0.) n=-n; setDepth(p); o=vec4(lit(c.rgb,n,d),Al); }";
 
 /// Ray marching: surfaces given by a distance function in GLSL, drawn inside a box with correct depth, so they mix with everything else that is solid.
 /// The source defines `vec4 map(vec3 p)`: colour and distance. It may use `GLSL`, `U[8]` (numbers from the program) and `at(P,i)`, i < `N` (positions, e.g. of a `GraphView`).

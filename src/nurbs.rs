@@ -77,7 +77,7 @@ void main(){ hidden(); Was=was(); vec2 q=(gl_FragCoord.xy-Vo.xy)/Vo.zw*2.-1.; ma
   from(vec2(.5));
 #endif
   if(best>1.) discard; vec4 g=world(B(bp.x),B(bp.y)); vec2 p=clamp(bp,1e-3,.999); vec4 bu=B(p.x), bv=B(p.y), s=world(bu,bv), u=world(dB(p.x),bv), v=world(bu,dB(p.y)); /* a little inside: at a pole one direction vanishes */
-  vec3 N=cross(u.xyz*s.w-s.xyz*u.w,v.xyz*s.w-s.xyz*v.w); N=dot(N,N)>0.?normalize(N):ns.xyz; if(dot(N,D)>0.) N=-N; setDepth(g.xyz/g.w); o=vec4(col.rgb*shade(N),col.a); }";
+  vec3 N=cross(u.xyz*s.w-s.xyz*u.w,v.xyz*s.w-s.xyz*v.w); N=dot(N,N)>0.?normalize(N):ns.xyz; if(dot(N,D)>0.) N=-N; setDepth(g.xyz/g.w); o=vec4(lit(col.rgb,N,D),col.a); }";
 /// Many bicubic patches in one draw call. Colours with alpha < 255 need `Layers`.
 pub struct Quads { gl: Rc<Gl>, sh: [Shader; 2], tex: Array4, buf: VBuf, pts: Vec<Quad>, inst: Vec<Inst>, flat: Vec<[f32; 4]> }
 impl Quads {

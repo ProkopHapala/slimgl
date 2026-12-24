@@ -43,7 +43,7 @@ void main(){ hidden(); D=dirTo(wp); Q=wp-O; Was=was(); Lim=Vp.z>.5?-length(wp-Ey
   if(Arc<.5){ if(abs(n.y)<1e-5){ t=(P.x-z0)/dz; hit=take(t); } else { float e=n.y*P.y-n.x*(z0-P.x), w=n.y*n.y; hit=quad(w*(1.-dz*dz)-n.x*n.x*dz*dz,w*(dot(Q,D)-z0*dz)+e*n.x*dz,w*(dot(Q,Q)-z0*z0)-e*e,t); } }
   else { vec3 c=Q-X*C.x; float b=dot(c,D); if(C.y==0.) hit=quad(1.,b,dot(c,c)-C.z*C.z,t); else { float S=abs(C.y)+C.z, h=b*b-dot(c,c)+S*S; if(h<=0.) discard; h=sqrt(h); float ta=max(-b-h,Lim), tb=min(h-b,0.); if(tb<=ta) discard; vec3 a=(c+D*ta)/S, e=D*(tb-ta)/S; float R=C.y/S, r=C.z/S, az=dot(a,X), ez=dot(e,X), g0=dot(a,a)+R*R-r*r, g1=2.*dot(a,e), g2=dot(e,e), f=4.*R*R;
       k[0]=g0*g0-f*(dot(a,a)-az*az); k[1]=2.*g0*g1-2.*f*(dot(a,e)-az*ez); k[2]=g1*g1+2.*g0*g2-f*(g2-ez*ez); k[3]=2.*g1*g2; k[4]=g2*g2; vec4 s; int m=roots(s,0.); for(int i=0;i<m;i++){ t=ta+(tb-ta)*s[i]; if(take(t)){ hit=true; break; } } } }
-  if(!hit) discard; if(Arc>.5) n=(pos-C.xy)/C.z; vec3 q=Q+D*t, y=q-X*dot(q,X); float l=length(y); vec3 N=X*n.x+(l>0.?y/l:vec3(0))*n.y; N=normalize(N); if(dot(N,D)>0.) N=-N; setDepth(wp+D*t); o=vec4(col.rgb*shade(N),col.a); }";
+  if(!hit) discard; if(Arc>.5) n=(pos-C.xy)/C.z; vec3 q=Q+D*t, y=q-X*dot(q,X); float l=length(y); vec3 N=X*n.x+(l>0.?y/l:vec3(0))*n.y; N=normalize(N); if(dot(N,D)>0.) N=-N; setDepth(wp+D*t); o=vec4(lit(col.rgb,N,D),col.a); }";
 /// Many pieces in one draw call. Colours with alpha < 255 need `Layers`.
 pub struct Rounds { gl: Rc<Gl>, sh: Shader, buf: VBuf }
 impl Rounds {

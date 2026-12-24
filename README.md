@@ -61,7 +61,7 @@ Run from this folder, for example `cargo run --release --example shapes`:
 |---|---|
 | `cargo run --release --example hello` | the program above |
 | `cargo run --release --example gui` | all widgets, a 100,000-row table, a plot kept as an image; F12 shows what is cached |
-| `cargo run --release --example molecules` | `.xyz` viewer: styles, labels, atom table, picking, distances, dragging atoms |
+| `cargo run --release --example molecules` | `.xyz` viewer: styles, plastic, lacquer or metal, labels, atom table, picking, distances, dragging atoms |
 | `cargo run --release --example browser` | thousands of molecules as thumbnails, filter, larger view (give it a folder of .xyz files) |
 | `cargo run --release --example solids` | curved solids without triangles, ray marching, selecting among 100,000 points with a shape |
 | `cargo run --release --example shapes` | rocket, cartridges, shell, bolt and bevelled box with exact round edges; curved triangles edited by their control points |

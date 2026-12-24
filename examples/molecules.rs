@@ -11,7 +11,7 @@ fn main() {
     println!("{}: {n} atoms, {} bonds, {} hydrogen bonds", mol.name, mol.bonds.len(), mol.hbonds.len());
     // --- GUI
     let p = gui.window("Molecule", 10, 10, 280); gui.dock(p, Side::Left, 300); gui.colored(p, &mol.name, rgb(0xFFD080)); let (_, pages) = gui.tabs(p, &["Look", "Atoms"]); let (p, pt) = (pages[0], pages[1]); let style = gui.choice(p, "style", &["ball and stick", "space filling", "sticks", "wireframe"], 0); let lab = gui.choice(p, "labels", &["none", "element", "index", "both"], 1);
-    let ball = gui.slider(p, "ball size", 0.22, 0.05, 1.); let stick = gui.slider(p, "stick radius", 0.10, 0.02, 0.4); let wob = gui.check(p, "animate (positions only)", false); let axes = gui.check(p, "axes and box", true); gui.separator(p); let info = gui.label(p, "click an atom"); gui.tip(info, "left: select, drag atoms\nright: rotate, middle: pan, wheel: zoom\nP: perspective, 1 2 3: axis views (shift: from behind)");
+    let stuff = gui.choice(p, "material", &["dull", "plastic", "lacquer", "metal"], 1); let ball = gui.slider(p, "ball size", 0.22, 0.05, 1.); let stick = gui.slider(p, "stick radius", 0.10, 0.02, 0.4); let wob = gui.check(p, "animate (positions only)", false); let axes = gui.check(p, "axes and box", true); gui.separator(p); let info = gui.label(p, "click an atom"); gui.tip(info, "left: select, drag atoms\nright: rotate, middle: pan, wheel: zoom\nP: perspective, 1 2 3: axis views (shift: from behind)");
     let table = gui.table(pt, &[("i", 3, false), ("el", 2, false), ("x", 7, false), ("y", 7, false), ("z", 7, false)], 16);
     // --- scene
     let sticks: Vec<Stick> = mol.bonds.iter().map(|b| Stick { ci: rgb(mol.elem[b[0]].color), cj: rgb(mol.elem[b[1]].color), ..Stick::new(b[0], b[1], 1., 0) }).collect(); view.set_sticks(&sticks); // radius 1, scaled by the slider
@@ -35,6 +35,6 @@ fn main() {
             if gui.checked(axes) { let (c, r) = (cam.center, cam.radius * 0.72); let (lo, hi) = (add(c, [-r, -r, -r * 0.4]), add(c, [r, r, r * 0.4])); lines.aabb(lo, hi, 1., rgb(0xB8B8B8)); lines.axes(lo, r * 0.3, 3.); } lines.upload(); }
         let s = match (sel, prev) { (Some(i), Some(j)) => format!("|r{j}-r{i}| = {:.4} A", norm(sub(xyz(q[i]), xyz(q[j])))), (Some(i), None) => format!("atom {i} {}", mol.elem[i].s), _ => "click an atom".into() }; gui.set_label(info, &s);
         gui.fill_table(table, n, |r, c, s| match c { 0 => write!(s, "{r}").unwrap(), 1 => s.push_str(mol.elem[r].s), _ => write!(s, "{:7.3}", q[r][c - 2]).unwrap() });
-        win.begin(rgb(0xF4F4F4)); view.draw(&cam); lines.draw(&cam); gui.draw(); win.swap();
+        win.begin(rgb(0xF4F4F4)); gl.material.set([None, Some(Material::PLASTIC), Some(Material::LACQUER), Some(Material::METAL)][gui.selected(stuff).unwrap()]); view.draw(&cam); gl.material.set(None); lines.draw(&cam); gui.draw(); win.swap();
     }
 }

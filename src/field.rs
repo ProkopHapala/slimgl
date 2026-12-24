@@ -25,7 +25,7 @@ const F2: &str = "uniform vec4 r,clip; uniform float H; out vec4 o; void main(){
 // One strip per grid cell; nodes sit at the texel centres of the values. A flat field needs only one cell.
 const V3S: &str = "uniform ivec2 N; uniform vec3 O,U,W; uniform float A; out vec2 uv; out vec3 p,n; vec3 at(vec2 t){ return O+U*t.x+W*t.y+normalize(cross(U,W))*(A==0.?0.:val(t)*A); }
 void main(){ ivec2 c=ivec2(gl_InstanceID%N.x,gl_InstanceID/N.x)+ivec2(gl_VertexID&1,gl_VertexID>>1); uv=vec2(c)/vec2(N); vec2 h=1./vec2(textureSize(F,0)), a=max(uv-h*vec2(1,0),0.), b=min(uv+h*vec2(1,0),1.), d=max(uv-h*vec2(0,1),0.), e=min(uv+h*vec2(0,1),1.); p=at(uv); n=cross(at(b)-at(a),at(e)-at(d)); gl_Position=VP*vec4(p,1); }";
-const F3: &str = "in vec2 uv; in vec3 p,n; uniform float Al,Sh; out vec4 o; void main(){ layer(gl_FragCoord.z); float v=val(uv); vec3 m=normalize(n); if(dot(m,dirTo(p))>0.) m=-m; vec3 c=lines(color(v),v); o=vec4(Sh>.5?c*shade(m):c,Al); }";
+const F3: &str = "in vec2 uv; in vec3 p,n; uniform float Al,Sh; out vec4 o; void main(){ layer(gl_FragCoord.z); float v=val(uv); vec3 m=normalize(n); if(dot(m,dirTo(p))>0.) m=-m; vec3 c=lines(color(v),v); o=vec4(Sh>.5?lit(c,m,dirTo(p)):c,Al); }";
 
 // Relief: the ray walks over the grid seen from above. A pyramid of maxima tells how high the ground reaches in squares of 2, 4, 8 .. cells, so free air is crossed in large steps;
 // in a single cell the patch between four values is met exactly (quadratic equation). Cost depends on the pixels, hardly on the size of the map.
@@ -47,7 +47,7 @@ void main(){ vec3 d=dirTo(wp), N=normalize(cross(Ux,W))*A; mat3 M=inverse(mat3(U
 #ifdef PAINT
   o=vec4(paint(p,no,Vp.w*(Vp.z>.5?(len+t+t0)*Pd:1.)),1); return;
 #endif
-  o=vec4((wall?vec3(.45):lines(color(v),v))*shade(no),1); }";
+  o=vec4(lit(wall?vec3(.45):lines(color(v),v),no,d),1); }";
 
 /// Shaders and texture of one field. Settings are changed through `&self`, so it can be shared as `Rc<Field>` between a plot and a 3D view.
 pub struct Field { gl: Rc<Gl>, /** one float per value; row 0 first */ pub tex: Tex, ramp: Tex, s2: Shader, s3: Shader, none: Empty, range: Cell<[f32; 2]>, step: Cell<f32>, line: Cell<(f32, u32)>, lin: Cell<bool>, /** for `relief`, made when first needed: maxima, their shader, the drawing shader */ rel: OnceCell<(Tex, Shader, Shader)>, stale: Cell<bool>, paint: Option<(String, Tex)>, /** numbers for the painter of `relief`, `U[8]` there */ pub u: Cell<[[f32; 4]; 8]>, /** `relief` ends at this distance from the eye; 0: no end */ pub reach: Cell<f32> }
