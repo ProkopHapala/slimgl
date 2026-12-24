@@ -84,7 +84,8 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 - [ ] **Groups that move together** (implemented: `Scene`). Not there: removing a node, instancing a group
 - [ ] **Controls tied to numbers without coding** (implemented: `Binds`, `Props`)
 - [ ] **Large height maps without triangles** (implemented: `Field::relief`; `examples/map.rs`). Maps larger than the memory of the GPU: DESIGN.md 5.5, deferred
-- [ ] Far backdrop from prerendered views (clouds, distant terrain, trees): designed in DESIGN.md 5.4, **deferred by the user**
+- [ ] **Far things from prerendered views with depth** (implemented: `Far`; `examples/forest.rs`; DESIGN.md 5.4): 20,000 trees of 5040 parts in 9 ms on NVIDIA. Not there: clouds, large things that change
+- [ ] `Far`: smaller pictures as means of the larger ones, against glittering of distant copies
 - [ ] **Static maps from above and at limited tilt** (implemented: `Map`; `examples/world.rs`): no search along the ray, dense or sparse, tiles may be added and removed at any time
 - [ ] **Quadratic Bezier triangles** (implemented: `Patches`; `examples/shapes.rs`), also through corners with given normals
 - [ ] **Technical shapes** (implemented: `Rounds`, `turned`, `beveled`; `examples/shapes.rs`): flat faces, cylinders, cones, spheres and parts of tori, every corner with its own rounding

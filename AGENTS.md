@@ -52,5 +52,6 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 | `src/bind.rs` | `Binds`: sliders and formulas tied to named numbers while the program runs |
 | `src/curve.rs` | `Curve`: splines to edit and to travel along |
 | `src/layers.rs` | `Layers`: transparency in the right order; `Edges`: smooth outlines; `Slabs`: hidden pixels of ray-traced things rejected early |
+| `src/far.rs` | `Far`: thousands of copies of a complicated thing, from pictures with depth |
 | `src/files.rs` | file dialog made of ordinary widgets |
 | `src/font.bin` | made by `probes/fontgen/sdf.py` |

@@ -250,28 +250,37 @@ This is **not a new idea for us**: `FireCore/web/common_js/MeshRenderer.js` alre
 - **SDF ray marching:** optional, for smooth or implicit surfaces.
 - **KD-tree / BVH:** a separate CPU module for mouse picking, neighbour search and culling. Not needed for drawing. Start with a plain loop over atoms and add a tree when a measurement asks for it.
 
-### 5.4 Far backdrop from prerendered views (idea of the user, deferred)
+### 5.4 Far things from prerendered views (`Far`, idea of the user)
 
-**Aim:** clouds, distant terrain, forests and cities that are too expensive for every frame. They are drawn rarely into textures, and each frame only combines those.
+**Aim:** forests, cities, clouds and distant terrain that are too expensive for every frame. They are drawn rarely into textures, and each frame only combines those.
 
-**Why it can work.** Turning the camera costs nothing if a texture covers directions (a sphere or cube around the eye). Only moving the eye changes the picture: a thing at distance D seen from d metres aside turns by d/D. One degree is 17 m per km of distance. At 100 m/s and 5 km that takes 0.9 s, about 50 frames.
+**The question was the error.** A thing seen from another angle than its picture shows ghosts when colours are mixed, and hidden parts are missing. Measured first, before building anything: three objects 480 pixels large, percentage of pixels that are clearly wrong (more than 30 of 255 in a colour). For scale: the true picture shifted by one pixel gives 4 % (mountain), 13 % (city of boxes), 18 % (tree of 5000 leaves).
 
-**Scheme.** For each distant object or sector, the direction from which it is seen has two components. Reference views are rendered at the corners of a triangular grid of such directions, 1-5 degrees apart. The current direction lies in one triangle, so three textures are mixed with its barycentric weights. Leaving a triangle through an edge replaces only one corner.
+| angle to the pictures | 3 pictures, colours mixed | 1 picture with depth | 3 pictures with depth |
+|---|---|---|---|
+| 1 degree | 6 / 18 / 16 | 4 / 8 / 13 | 1.8 / 4.6 / 9 |
+| 5 degrees | 27 / 69 / 38 | 15 / 22 / 28 | 1.9 / 5.3 / 11 |
+| 12 degrees | 57 / 105 / 44 | 33 / 42 / 48 | 1.9 / 7.4 / 12 |
 
-**The catch: mixing colours alone gives ghosts.** At 50 degrees over 1200 pixels, one pixel is 0.04 degrees. If a detail moves by 1 degree between two reference views, it is seen up to three times, 25 pixels apart. So:
-1. Every texture stores depth as well as colour. The fragment shader first shifts each view to the present eye by its depth (parallax mapping, a few steps along the ray), then mixes. The mixing then only has to hide the gaps behind edges and changes of lighting.
-2. What matters is the error left after this shift, not the angle itself. The size of the triangles should follow from "less than one pixel wrong" and will differ between clouds (soft, may be coarse) and trees (sharp, fine).
-3. Clouds have no single depth: store the mean depth weighted by opacity, and premultiplied colour.
+With depth, and three pictures around the direction of view, the error hardly grows with the angle: what one picture cannot see behind an edge, another one can. So the first plan (steps of 1-5 degrees, prediction, renewal in strips) is not needed for solid things. **13 x 13 pictures cover all directions once and for all, and serve any number of copies.**
 
-**A whole sky sphere** has a moving eye with three components, so it would need the 4 corners of a tetrahedron. With depth, 2-3 views may do; to be measured. Alternatively a few shells by distance, for example 1-4, 4-16 and above 16 km, each with its own rate of renewal.
+**How it works.**
+1. `render` draws the thing from `n` x `n` directions, the corners of a grid on an octahedron unfolded into a square. Colour and depth go into one texture, and again at 1/2, 1/4 and 1/8 of the size for copies further away.
+2. Each copy is one square facing the eye. The vertex shader finds the three directions around the present one and their weights.
+3. The fragment shader follows the ray through each picture texel by texel. In front of a texel and then below its height is a sure hit. Passing behind an edge means that this picture knows nothing.
+4. The nearest sure hit wins, unless pictures of more weight looked straight through that place. Without this vote outlines grow by a pixel. If nobody is sure, the edge passed most closely is taken.
+5. True depth is written, so copies cut correctly into each other and into the ground, and `Slabs` works.
 
-**Memory:** the full sphere at 0.04 degrees per pixel is 26 million pixels, about 160 MB with depth, times three. So keep only the sectors near the view, in an `Atlas`.
+**Time** at 1280x800, Intel / NVIDIA GTX 1650 (`examples/forest.rs`): 30 trees of 5040 ellipsoids drawn directly 28 / 8.4 ms, from pictures 1.2 / 0.7 ms; 20,000 trees (100 million ellipsoids) 14 / 9 ms; 60,000 trees 41 / 25 ms. All pictures of one tree take 0.2-0.5 s, once. Memory `12 n^2 size^2` bytes: 33 MB for 13 x 13 pictures of 128 pixels.
 
-**No stutter:** the next corner is predicted from the velocity and rendered in strips over several frames, before it is needed. When it takes over, its weight is zero, so nothing jumps.
+**Limits.**
+- Sharp only up to `size` pixels on the screen; nearer copies become coarse and should be drawn directly.
+- Loose things with deep gaps need more pictures, because the eye looks through gaps that no picture sees into. Hard case of 600 loose rings and discs at 480 pixels: 7 x 7 21 %, 13 x 13 12.6 %, 17 x 17 9.8 %, 21 x 21 9.4 % wrong, one pixel aside 11.9 %.
+- The light is in the pictures, so it turns with a copy. That is right for the light of `shade`, which is fixed to the camera, as long as copies are turned around the vertical axis.
+- Very distant copies glitter a little when moving, as direct drawing does: every pixel shows one leaf, not their mean.
+- `Slabs` gains next to nothing here, since the shader is cheap.
 
-**What already exists here:** `Target` and `Atlas` (rendering views, slots), the ray walk of `Field::relief` (shift by depth), `FULL` passes, `March` for clouds.
-
-**Order of work:** (1) one object, one reference view with depth, measure the error in pixels against the angle; (2) three views, mixing; (3) renewal in strips; (4) sky with sectors. Step 1 decides whether the rest is worth it.
+**Deferred:** clouds (no single depth: mean depth weighted by opacity, premultiplied colour); one large changing thing, for which only the three pictures around the present direction would be renewed.
 
 ### 5.5 Maps larger than the memory of the GPU (deferred)
 
