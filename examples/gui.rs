@@ -27,7 +27,7 @@ fn main() {
             Ev::Click(i) if i == copy => { let s = format!("log: f={:.2} d={:.2} n={}", gui.value(freq), gui.value(damp), gui.value(nmode)); gui.set_label(log, &s); }
             Ev::Cell { row, text, .. } => { user.insert(row, text); }
             Ev::Select(i, k) if i == list => { let s = format!("{} is now {}", names[k], if gui.is_selected(list, k) { "on" } else { "off" }); gui.set_label(msg, &s); }
-            Ev::Text(..) | Ev::Value(..) | Ev::Check(..) | Ev::Select(..) => dirty = true, _ => {} } }
+            Ev::Text(..) | Ev::Value(..) | Ev::Check(..) | Ev::Select(..) | Ev::Paint(_) => dirty = true, _ => {} } }
         if dirty { dirty = false; let c = [rgb(0xFFC040), rgb(0x40D0FF), rgb(0x60E070)][gui.selected(color).unwrap()]; let (t, lw, on) = (gui.get(name).text.clone(), gui.value(width) as f32, gui.checked(fill)); let y: Vec<f64> = (0..=440).map(|i| f(&gui, i as f64 / 440. * 5.)).collect(); let m = y.iter().fold(1e-9f64, |a, b| a.max(b.abs()));
             gui.paint(plot, |d, w, h| { let (x0, h2) = (0., h * 0.5); let sy = (h2 - 24.) / m as f32; for i in 1..10 { let x = w * i as f32 / 10.; d.rect(x, 0., 1., h, 0x30FFFFFF); d.text(x + 2., h - 16., 6.5, 0xFFA0A0A0, &format!("{:.1}", i as f32 * 0.5)); } d.rect(0., h2, w, 1., 0x80FFFFFF);
                 let p = |i: usize| [x0 + i as f32 * w / 440., h2 - y[i] as f32 * sy]; if on { for x in 0..w as usize { let q = p((x as f32 / w * 440.) as usize); d.rect(x as f32, q[1].min(h2), 1., (q[1] - h2).abs(), alpha(c, 50)); } } d.polyline((0..=440).map(p), lw, c); d.text(8., 4., 12., 0xFFFFFFFF, &t); }); }

@@ -11,7 +11,7 @@ timestamp: 2026-12-24
 - Why things are the way they are: [DESIGN.md](DESIGN.md)
 - Sources of code and ideas, and the programs to migrate: [RELATED_PROJECTS.md](RELATED_PROJECTS.md)
 
-**Rules for this list.** Something is added only if a program in RELATED_PROJECTS.md needs it. An item is ticked only after its check passed and the user has seen it. The order is a proposal, based on what blocks the most programs.
+**Rules for this list.** Something is added only if a program in RELATED_PROJECTS.md needs it. An item is ticked only after its check passed and the user has seen it; until then it says **implemented**. The order is a proposal, based on what blocks the most programs.
 
 Short names: SSE = SimpleSimulationEngine/cpp, RSR = rusty_space_rocks, BoC = blood_of_civilization.
 
@@ -28,8 +28,8 @@ Covered by `tests/checks.rs` or the examples; awaiting the user's judgement by h
 ## Milestone 1: comfortable to use
 
 - [ ] **Try all examples by hand** and list what feels wrong: mouse mapping, colours, sizes, speeds (user)
-- [ ] **Docked panels**: left, right, top, bottom, with a draggable edge, and the free rectangle in the middle for the 3D view. Needed by `sc_editor`, `sc_dynamics`, `boc_pipedream`, `boc_app`, `boc_procedural2d` and four learn_Rust demos. Check: resizing the window rebuilds only panels whose size changed
-- [ ] **3D view inside a rectangle** of the window (GL viewport + scissor), instead of only `Camera::shift_x`. Check: picking agrees with the drawing in an off-centre view
+- [ ] **Docked panels** (implemented: `Gui::dock`, `free_rect`; try `examples/truss.rs`): left, right, top, bottom, with a draggable edge, and the free rectangle in the middle for the 3D view. Can be pulled out and put back (user, 2026-12-24). Needed by `sc_editor`, `sc_dynamics`, `boc_pipedream`, `boc_app`, `boc_procedural2d` and four learn_Rust demos. Check: resizing the window rebuilds only panels whose size changed
+- [ ] **3D view inside a rectangle** (implemented: `Camera::viewport`) of the window, instead of only `Camera::shift_x`. Check: picking agrees with the drawing in an off-centre view
 - [ ] **Separator and coloured label.** Used in almost every program
 - [ ] **Tooltips** and a **progress bar** (`boc_app`, `sc_editor`)
 - [ ] **Tab bar** (`boc_app/src/widgets/tab_bar.rs`)

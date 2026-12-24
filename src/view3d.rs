@@ -10,14 +10,18 @@ pub struct Camera {
     pub target: V3, /** camera-to-world rotation */ pub rot: Quat, pub zoom: f32, pub persp: bool, /** vertical field of view, radians */ pub fov: f32,
     /// Bounding sphere of the scene; sets the depth range. Things further than two radii from the centre may be clipped.
     pub center: V3, pub radius: f32,
-    pub w: f32, pub h: f32, /** visible part of the picture: free x-range as fractions, e.g. beside a panel */ pub shift_x: f32,
+    /// Rectangle of the window the view is drawn into, see `viewport`.
+    pub x: f32, pub y: f32, pub w: f32, pub h: f32, /** moves the centre of the picture sideways, in half widths, e.g. beside a floating window */ pub shift_x: f32,
 }
 impl Default for Camera { fn default() -> Self { Self::new() } }
 impl Camera {
-    pub fn new() -> Camera { Camera { target: [0.; 3], rot: [0., 0., 0., 1.], zoom: 10., persp: false, fov: 0.7, center: [0.; 3], radius: 10., w: 1., h: 1., shift_x: 0. } }
+    pub fn new() -> Camera { Camera { target: [0.; 3], rot: [0., 0., 0., 1.], zoom: 10., persp: false, fov: 0.7, center: [0.; 3], radius: 10., x: 0., y: 0., w: 1., h: 1., shift_x: 0. } }
     /// View along `-dir` with `up` roughly up.
     pub fn look(&mut self, dir: V3, up: V3) { let z = unit(dir); let x = unit(cross(up, z)); let q1 = if z[2] > -0.9999 { qarc([0., 0., 1.], z) } else { [0., 1., 0., 0.] }; let x1 = qrot(q1, [1., 0., 0.]); let a = dot(cross(x1, x), z).atan2(dot(x1, x)); self.rot = qunit(qmul(qaxis(z, a), q1)); }
-    pub fn resize(&mut self, w: i32, h: i32) { assert!(w > 0 && h > 0, "camera viewport {w}x{h}"); self.w = w as f32; self.h = h as f32; }
+    /// Draw into all of a window or target of this size.
+    #[track_caller] pub fn resize(&mut self, w: i32, h: i32) { self.viewport([0, 0, w, h]) }
+    /// Draw into the rectangle x, y, w, h of the window, e.g. `gui.free_rect()`. `ray`, `project` and the mouse keep using window pixels.
+    #[track_caller] pub fn viewport(&mut self, r: [i32; 4]) { assert!(r[2] > 0 && r[3] > 0, "camera viewport {r:?}"); [self.x, self.y, self.w, self.h] = r.map(|x| x as f32); }
     /// Centre on the points and zoom so that all fit.
     pub fn fit(&mut self, p: &[[f32; 4]]) {
         assert!(!p.is_empty(), "Camera::fit: no points"); let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -38,14 +42,14 @@ impl Camera {
         let proj = if self.persp { let c = 1. / (self.fov * 0.5).tan(); [c / a, 0., 0., 0., 0., c, 0., 0., -s, 0., -(z + n) / (z - n), -1., 0., 0., -2. * z * n / (z - n), 0.] } else { [1. / (a * self.zoom), 0., 0., 0., 0., 1. / self.zoom, 0., 0., 0., 0., -2. / (z - n), 0., s, 0., -(z + n) / (z - n), 1.] };
         mmul(&proj, &view)
     }
-    /// Ray through a pixel: origin and unit direction.
-    pub fn ray(&self, x: f32, y: f32) -> (V3, V3) { let (nx, ny) = ((2. * x / self.w - 1. - self.shift_x) * self.w / self.h * self.zoom, (1. - 2. * y / self.h) * self.zoom); let o = madd(madd(self.eye(), self.right(), nx), self.up(), ny); if self.persp { (self.eye(), unit(sub(madd(o, self.fwd(), self.dist()), self.eye()))) } else { (o, self.fwd()) } }
-    /// Pixel position and depth (0..1) of a world point; `None` when behind the eye.
-    pub fn project(&self, p: V3) -> Option<V3> { let c = mvec(&self.view_proj(), [p[0], p[1], p[2], 1.]); (c[3] > 0.).then(|| [(c[0] / c[3] + 1.) * 0.5 * self.w, (1. - c[1] / c[3]) * 0.5 * self.h, c[2] / c[3] * 0.5 + 0.5]) }
+    /// Ray through a window pixel: origin and unit direction.
+    pub fn ray(&self, x: f32, y: f32) -> (V3, V3) { let (x, y) = (x - self.x, y - self.y); let (nx, ny) = ((2. * x / self.w - 1. - self.shift_x) * self.w / self.h * self.zoom, (1. - 2. * y / self.h) * self.zoom); let o = madd(madd(self.eye(), self.right(), nx), self.up(), ny); if self.persp { (self.eye(), unit(sub(madd(o, self.fwd(), self.dist()), self.eye()))) } else { (o, self.fwd()) } }
+    /// Window pixel and depth (0..1) of a world point; `None` when behind the eye.
+    pub fn project(&self, p: V3) -> Option<V3> { let c = mvec(&self.view_proj(), [p[0], p[1], p[2], 1.]); (c[3] > 0.).then(|| [self.x + (c[0] / c[3] + 1.) * 0.5 * self.w, self.y + (1. - c[1] / c[3]) * 0.5 * self.h, c[2] / c[3] * 0.5 + 0.5]) }
     /// Size of one pixel in world units at the target.
     pub fn pixel(&self) -> f32 { 2. * self.zoom / self.h }
     /// Rotate as if grabbing a sphere in the middle of the view.
-    pub fn drag(&mut self, a: [f32; 2], b: [f32; 2]) { let r = self.w.min(self.h) * 0.45; let f = |m: [f32; 2]| { let (x, y) = ((m[0] - self.w * 0.5 * (1. + self.shift_x)) / r, (self.h * 0.5 - m[1]) / r); let q = x * x + y * y; if q < 0.5 { [x, y, (1. - q).sqrt()] } else { unit([x, y, 0.5 / q.sqrt()]) } }; self.rot = qunit(qmul(self.rot, qarc(f(b), f(a)))); } // sphere blended into a hyperbola, so there is no kink at the rim
+    pub fn drag(&mut self, a: [f32; 2], b: [f32; 2]) { let r = self.w.min(self.h) * 0.45; let f = |m: [f32; 2]| { let (x, y) = ((m[0] - self.x - self.w * 0.5 * (1. + self.shift_x)) / r, (self.y + self.h * 0.5 - m[1]) / r); let q = x * x + y * y; if q < 0.5 { [x, y, (1. - q).sqrt()] } else { unit([x, y, 0.5 / q.sqrt()]) } }; self.rot = qunit(qmul(self.rot, qarc(f(b), f(a)))); } // sphere blended into a hyperbola, so there is no kink at the rim
     pub fn pan(&mut self, dx: f32, dy: f32) { let s = self.pixel(); self.target = madd(madd(self.target, self.right(), -dx * s), self.up(), dy * s); }
     /// Default mouse: right drag rotates, middle drag (or shift + right) pans, wheel zooms, `p` toggles perspective. Left is free for the application. Returns true if used.
     pub fn handle(&mut self, e: &Event, mods: u16) -> bool { match *e {
@@ -53,7 +57,7 @@ impl Camera {
         Event::Wheel { dy, .. } => { self.zoom = (self.zoom * 0.9f32.powf(dy)).clamp(self.radius * 1e-4, self.radius * 1e3); true }
         Event::KeyDown { key, .. } if key == b'p' as i32 => { self.persp = !self.persp; true }
         _ => false } }
-    fn set(&self, s: &Shader) { s.bind().m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
+    fn set(&self, gl: &Gl, s: &Shader) { gl.viewport([self.x, self.y, self.w, self.h].map(|x| x as i32)); s.bind().m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
 }
 #[allow(unused)] use sys::RIGHT;
 
@@ -139,7 +143,7 @@ impl GraphView {
     fn check(&self) { // an index beyond the positions would read stale memory and draw nonsense without any error
         let m = [("points", self.pts.n), ("sticks", self.stk.n)]; assert!(self.pos.n > 0 || m.iter().all(|x| x.1 == 0), "GraphView: {m:?} set but there are no positions"); assert!(self.vec.n == 0 || self.vec.n == self.pos.n, "GraphView: {} arrows for {} positions", self.vec.n, self.pos.n); }
     pub fn draw(&self, cam: &Camera) {
-        self.check(); let g = &self.gl; let bind = |s: &Shader| { cam.set(s); s.i("P", 1).i("Q", 2).i("T", 0).f("Rs", 1.); }; self.pos.tex.bind(1); self.vec.tex.bind(2); self.font.bind(0);
+        self.check(); let g = &self.gl; let bind = |s: &Shader| { cam.set(g, s); s.i("P", 1).i("Q", 2).i("T", 0).f("Rs", 1.); }; self.pos.tex.bind(1); self.vec.tex.bind(2); self.font.bind(0);
         // Solid things first: antialiased lines write depth at their soft edges too and would cut gaps into anything drawn later behind them.
         let glow = self.style == PointStyle::Glow; let points = || if self.point_scale > 0. { let s = if glow { &self.glow } else { &self.sph }; g.state(true, !glow, if glow { Blend::Add } else { Blend::Off }, false); bind(s); s.f("Rs", self.point_scale); self.pts.strips(4); };
         if !glow { points(); }
@@ -168,7 +172,7 @@ impl Lines {
     /// Grid in the plane through `o` spanned by `u`, `v`, reaching `n` cells each way.
     pub fn grid(&mut self, o: V3, u: V3, v: V3, n: i32, w: f32, c: u32) { let m = n as f32; for i in -n..=n { let i = i as f32; for (a, b) in [(u, v), (v, u)] { let p = madd(o, a, i); self.line(madd(p, b, -m), madd(p, b, m), w, c); } } }
     pub fn upload(&mut self) { self.buf.upload(&self.seg) }
-    pub fn draw(&self, cam: &Camera) { self.gl.state(true, false, Blend::Alpha, false); cam.set(&self.sh); self.buf.strips(4); }
+    pub fn draw(&self, cam: &Camera) { self.gl.state(true, false, Blend::Alpha, false); cam.set(&self.gl, &self.sh); self.buf.strips(4); }
 }
 
 #[repr(C)] #[derive(Clone, Copy)] struct Vert { p: V3, n: V3, c: u32 }
@@ -185,7 +189,7 @@ impl Mesh {
     pub fn tri(&mut self, p: [V3; 3], c: u32) { let n = cross(sub(p[1], p[0]), sub(p[2], p[0])); if norm(n) > 0. { self.tri_n(p, [unit(n); 3], [c; 3]) } }
     pub fn quad(&mut self, p: [V3; 4], c: u32) { self.tri([p[0], p[1], p[2]], c); self.tri([p[0], p[2], p[3]], c); }
     pub fn upload(&mut self) { self.buf.upload(&self.v) }
-    pub fn draw(&self, cam: &Camera) { self.gl.state(true, !self.translucent, if self.translucent { Blend::Alpha } else { Blend::Off }, false); cam.set(&self.sh); self.sh.m4("M", &self.model); self.buf.triangles(); }
+    pub fn draw(&self, cam: &Camera) { self.gl.state(true, !self.translucent, if self.translucent { Blend::Alpha } else { Blend::Off }, false); cam.set(&self.gl, &self.sh); self.sh.m4("M", &self.model); self.buf.triangles(); }
 }
 
 // ---- Picking on the CPU: plain loops. 100k spheres take well under a millisecond; add a tree when a measurement asks for one.

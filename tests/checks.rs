@@ -6,7 +6,7 @@ use std::rc::Rc;
 fn main() {
     let (w, h) = (640, 480); let mut win = Window::offscreen(w, h, 1); println!("GL {}.{} {}  compute: {}", win.gl.version.0, win.gl.version.1, win.gl.renderer, win.gl.has_compute());
     std::fs::create_dir_all("debug/checks").unwrap();
-    cache(&mut win); input(&mut win); scroll_and_live(&mut win); depth(&mut win); inside(&mut win); labels(&mut win); compute(&win); win.gl.check("end of checks"); println!("all checks passed");
+    cache(&mut win); input(&mut win); scroll_and_live(&mut win); dock(&mut win); depth(&mut win); offcentre(&mut win); inside(&mut win); labels(&mut win); compute(&win); win.gl.check("end of checks"); println!("all checks passed");
 }
 fn save(win: &Window, n: &str) { let t = win.target(); gpu::write_png(&format!("debug/checks/{n}.png"), t.w, t.h, &t.pixels()); }
 fn frame(win: &mut Window, gui: &mut Gui) -> Vec<[u8; 4]> { win.target().bind(); win.gl.clear(0xFF101418); gui.draw(); win.gl.check("gui"); win.target().pixels() }
@@ -60,6 +60,35 @@ fn scroll_and_live(win: &mut Window) {
     let mut g = Gui::new(&win.gl); let p = g.window("scroll", 10, 10, 220); let c = g.scroll(p, 100); let mut last = c; for i in 0..40 { last = g.slider(c, &format!("p{i:02}"), i as f64, 0., 40.); } let fps = g.label(p, "live"); g.cache(fps, Cache::Live); g.cache(p, Cache::Image); frame(win, &mut g);
     g.handle(&Event::Wheel { dy: -4., x: 60., y: 60. }); let y = g.rect(last)[1]; frame(win, &mut g); save(win, "scroll"); println!("scrolling by 8 rows inside an Image window: rebuilt {} (window with its scrollbar thumb + Live label; not the 40 sliders), images {}; last slider at y={y}", g.stats.rebuilt, g.stats.images); assert_eq!((g.stats.rebuilt, g.stats.images), (2, 1));
     g.edit_item(fps, |i| i.label = "changed".into()); frame(win, &mut g); assert_eq!((g.stats.rebuilt, g.stats.images), (1, 0), "a Live node must not touch the image around it"); assert!(g.needs_redraw());
+}
+
+/// Docked windows: free rectangle, dragging an edge, collapsing, pulling out and putting back, and what each of them rebuilds.
+fn dock(win: &mut Window) {
+    let mut g = Gui::new(&win.gl); let mk = |g: &mut Gui, n: &str| { let p = g.window(n, 50, 60, 200); let mut s = vec![]; for i in 0..40 { s.push(g.slider(p, &format!("{n}{i}"), i as f64, 0., 40.)); } (p, s) };
+    let (l, ls) = mk(&mut g, "left"); let (r, _) = mk(&mut g, "right"); let b = g.window("bottom", 0, 0, 300); let cv = g.canvas(b, 40); let f = g.window("float", 300, 100, 120); g.button(f, "x"); g.dock(l, Side::Left, 180); g.dock(r, Side::Right, 150); g.dock(b, Side::Bottom, 80); let late = g.label(l, "added after docking");
+    assert_eq!(g.free_rect(), [180, 0, 310, 400]); assert_eq!((g.rect(l), g.rect(r), g.rect(b)), ([0, 0, 180, 480], [490, 0, 150, 480], [180, 400, 310, 80])); assert_eq!(g.children(l).last(), Some(&late)); assert_eq!(g.events(), [Ev::Paint(cv)]); g.paint(cv, |d, w, h| d.line(0., 0., w, h, 2., 0xFFFFC040)); frame(win, &mut g); save(win, "dock");
+    frame(win, &mut g); assert_eq!((g.stats.rebuilt, g.needs_redraw()), (0, false)); let mv = |g: &mut Gui, x: f32, y: f32| { g.handle(&Event::MouseMove { x, y, dx: 0., dy: 0., buttons: 1 }); }; let down = |g: &mut Gui, x: f32, y: f32| { mv(g, x, y); g.handle(&Event::MouseDown { button: sys::LEFT, x, y, clicks: 1 }) }; let up = |g: &mut Gui, x: f32, y: f32| { g.handle(&Event::MouseUp { button: sys::LEFT, x, y }); };
+    // drag the edge of the left window: the right one and the floating one must not be rebuilt
+    assert!(g.covers(181., 200.) && !g.covers(190., 200.)); down(&mut g, 180., 200.); mv(&mut g, 230., 200.); up(&mut g, 230., 200.); assert_eq!((g.free_rect(), g.events()), ([230, 0, 260, 400], vec![Ev::Paint(cv)])); frame(win, &mut g); let edge = g.stats.rebuilt; println!("dock: edge dragged by 50 px, rebuilt {edge} (left window + its content, bottom window + its content + canvas)"); assert_eq!(edge, 5);
+    // only the height of the screen changes: side windows keep their content
+    g.handle(&Event::Resize(640, 460)); g.free_rect(); let t = Target::new(&win.gl, 640, 460, true); t.bind(); win.gl.clear(0xFF101418); g.draw(); println!("dock: screen 20 px lower, rebuilt {} (frames and scroll bars of left and right; contents and bottom only moved)", g.stats.rebuilt); assert_eq!(g.stats.rebuilt, 2); g.handle(&Event::Resize(640, 480));
+    // pixels after all these partial updates = pixels of the same layout rebuilt from nothing
+    g.handle(&Event::Wheel { dy: -6., x: 60., y: 200. }); mv(&mut g, 350., 300.); let px = frame(win, &mut g); for i in [l, r, b, f] { for c in [Cache::Image, Cache::Geom] { g.cache(i, c); } } for i in [l, r, b] { let c = g.children(i); for k in c { g.mark_dirty(k); } } let bad = diff(&frame(win, &mut g), &px); println!("dock: partial update against full rebuild: {bad} pixels differ, {} units rebuilt", g.stats.rebuilt); assert_eq!(bad, 0);
+    let y0 = g.rect(ls[0])[1]; assert!(y0 < 0, "wheel over a docked window did not scroll it: first slider at y={y0}");
+    // collapse to a strip and open again; pull out by the title; put back with the button
+    click(&mut g, 8., 8., 1); assert_eq!(g.free_rect(), [18, 0, 472, 400]); frame(win, &mut g); save(win, "dock_closed"); click(&mut g, 8., 300., 1); assert_eq!(g.free_rect(), [230, 0, 260, 400]);
+    down(&mut g, 100., 8.); mv(&mut g, 105., 10.); assert!(g.is_docked(l)); mv(&mut g, 300., 90.); assert!(!g.is_docked(l)); mv(&mut g, 310., 95.); up(&mut g, 310., 95.); let q = g.rect(l); assert_eq!((g.free_rect(), q[0], q[1], q[2]), ([0, 0, 490, 400], 210, 87, 200)); frame(win, &mut g); save(win, "dock_out");
+    click(&mut g, (q[0] + q[2] - 8) as f32, (q[1] + 8) as f32, 1); assert!(g.is_docked(l)); assert_eq!(g.free_rect(), [230, 0, 260, 400]); g.show(r, false); assert_eq!(g.free_rect(), [230, 0, 410, 400]); g.handle(&Event::Resize(30, 20)); let q = g.free_rect(); assert!(q[2] >= 1 && q[3] >= 1, "{q:?}"); win.gl.check("dock");
+}
+
+/// A 3D view in a part of the window: drawing, picking and projection must agree there, and nothing may be drawn outside.
+fn offcentre(win: &mut Window) {
+    let gl = win.gl.clone(); let font = Gui::new(&gl).font().clone(); let mut v = GraphView::new(&gl, &font); let p: Vec<[f32; 4]> = (0..27).map(|i| [(i % 3) as f32 * 2., (i / 3 % 3) as f32 * 2., (i / 9) as f32 * 2., 0.7]).collect(); v.set_pos(&p); v.set_points(&(0..27).map(|i| [i, rgb(0x4090D0)]).collect::<Vec<_>>());
+    let r = [200, 70, 330, 290]; let mut cam = Camera::new(); cam.viewport(r); cam.fit(&p); cam.zoom *= 0.6; cam.look([0.5, 0.4, 1.], [0., 1., 0.]); // zoomed in, so that spheres cross the border
+    for persp in [false, true] { cam.persp = persp; win.target().bind(); gl.clear(0xFFFFFFFF); v.draw(&cam); let d = win.target().depths(); let (mut hits, mut bad, mut out) = (0, 0, 0);
+        for y in 0..480i32 { for x in 0..640i32 { let g = d[(y * 640 + x) as usize]; let inside = (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y); if !inside { out += (g < 1.) as i32; continue; } let (ro, rd) = cam.ray(x as f32 + 0.5, y as f32 + 0.5); match pick_point(&p, 1., ro, rd) { Some((_, t)) => { hits += 1; let q = cam.project(madd(ro, rd, t)).unwrap(); let e = (q[2] - g).abs().max((q[0] - x as f32 - 0.5).abs() * 1e-3); bad += (e > 1e-4) as i32; } None => bad += (g < 1.) as i32 } } }
+        println!("view in {r:?} persp={persp}: {hits} pixels hit, {bad} differ from the CPU ray (silhouettes), {out} drawn outside"); assert!(hits > 20000 && bad * 200 < hits && out == 0); }
+    let mut g = Gui::new(&gl); let w = g.window("2D after 3D", 5, 5, 150); g.label(w, "full window"); g.draw(); save(win, "offcentre"); let px = win.target().pixels(); assert_ne!(px[8 * 640 + 60], [255; 4], "2D drawing must not keep the viewport of the 3D view");
 }
 
 /// Depth buffer against the same rays computed on the CPU.

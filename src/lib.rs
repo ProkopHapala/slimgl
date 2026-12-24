@@ -19,7 +19,7 @@ pub mod view3d;
 
 pub use draw::{Batch, Draw2, DrawList};
 pub use gpu::{Gl, Shader, Target, Tex, VBuf};
-pub use gui::{Cache, Ev, Gui, Id};
+pub use gui::{Cache, Ev, Gui, Id, Side};
 pub use sys::{Event, Window};
 pub use view3d::{Camera, GraphView, Lines, Mesh, PointStyle, Stick};
 

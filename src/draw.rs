@@ -70,9 +70,9 @@ pub struct Draw2 { gl: Rc<Gl>, sh: Shader, img: Shader, pub font: Rc<Tex>, live:
 impl Draw2 {
     pub fn new(gl: &Rc<Gl>) -> Draw2 { let font = Rc::new(Tex::new(gl, 256, 192, R8, Some(include_bytes!("font.bin").as_slice()))); Draw2 { gl: gl.clone(), sh: Shader::new(gl, VS, FS), img: Shader::new(gl, IMG_VS, IMG_FS), font, live: Batch::new(gl), quad: Empty::new(gl) } }
     /// Replay a batch moved by `off`, clipped to `clip` = x0,y0,x1,y1 in target pixels.
-    pub fn draw(&self, b: &Batch, off: [f32; 2], clip: [f32; 4]) { let (_, w, h) = self.gl.current_fbo(); self.gl.state(false, false, Blend::Alpha, false); self.font.bind(0); self.sh.bind().v4("V", [2. / w as f32, 2. / h as f32, off[0], off[1]]).v4("clip", clip).f("H", h as f32); b.0.strips(4); }
+    pub fn draw(&self, b: &Batch, off: [f32; 2], clip: [f32; 4]) { let (_, w, h) = self.gl.current_fbo(); self.gl.viewport([0, 0, w, h]); self.gl.state(false, false, Blend::Alpha, false); self.font.bind(0); self.sh.bind().v4("V", [2. / w as f32, 2. / h as f32, off[0], off[1]]).v4("clip", clip).f("H", h as f32); b.0.strips(4); }
     /// Draw a list once (immediate mode).
     pub fn once(&mut self, d: &DrawList) { self.live.set(d); self.draw(&self.live, [0.; 2], NO_CLIP); }
     /// Copy an image 1:1 to whole-pixel position `at`. Opaque copies do not blend.
-    pub fn image(&self, t: &Tex, at: [f32; 2], clip: [f32; 4], opaque: bool) { let (_, w, h) = self.gl.current_fbo(); self.gl.state(false, false, if opaque { Blend::Off } else { Blend::Premul }, false); t.bind(0); self.img.bind().v4("V", [2. / w as f32, 2. / h as f32, 0., 0.]).v4("r", [at[0].round(), at[1].round(), t.w as f32, t.h as f32]).v4("clip", clip).f("H", h as f32); self.quad.strips(4, 1); }
+    pub fn image(&self, t: &Tex, at: [f32; 2], clip: [f32; 4], opaque: bool) { let (_, w, h) = self.gl.current_fbo(); self.gl.viewport([0, 0, w, h]); self.gl.state(false, false, if opaque { Blend::Off } else { Blend::Premul }, false); t.bind(0); self.img.bind().v4("V", [2. / w as f32, 2. / h as f32, 0., 0.]).v4("r", [at[0].round(), at[1].round(), t.w as f32, t.h as f32]).v4("clip", clip).f("H", h as f32); self.quad.strips(4, 1); }
 }

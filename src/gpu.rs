@@ -26,7 +26,7 @@ gl! { Fns;
 gl! { ComputeFns; glDispatchCompute(x:u32,y:u32,z:u32); glMemoryBarrier(b:u32); glBindImageTexture(u:u32,t:u32,l:i32,y:u8,k:i32,a:u32,f:u32); }
 
 /// GL functions + context + the little state we track. Shared as `Rc<Gl>`; every GL object keeps it alive.
-pub struct Gl { fns: Fns, compute: Option<ComputeFns>, fbo: Cell<(u32, i32, i32)>, pub version: (i32, i32), pub renderer: String, _ctx: Context }
+pub struct Gl { fns: Fns, compute: Option<ComputeFns>, fbo: Cell<(u32, i32, i32)>, view: Cell<[i32; 4]>, pub version: (i32, i32), pub renderer: String, _ctx: Context }
 impl Deref for Gl { type Target = Fns; #[inline(always)] fn deref(&self) -> &Fns { &self.fns } }
 
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Blend { Off, Alpha, Premul, Add }
@@ -36,12 +36,14 @@ impl Gl {
         let f = Fns::load(); let (mut a, mut b) = (0, 0); f.glGetIntegerv(0x821B, &mut a); f.glGetIntegerv(0x821C, &mut b);
         let compute = if (a, b) >= (4, 3) { Some(ComputeFns::load()) } else { None }; // by version: GLX returns non-null pointers even for unsupported functions
         let renderer = CStr::from_ptr(f.glGetString(0x1F01)).to_string_lossy().into_owned();
-        Gl { fns: f, compute, fbo: Cell::new((0, w, h)), version: (a, b), renderer, _ctx: ctx }
+        Gl { fns: f, compute, fbo: Cell::new((0, w, h)), view: Cell::new([0, 0, w, h]), version: (a, b), renderer, _ctx: ctx }
     } }
     pub fn has_compute(&self) -> bool { self.compute.is_some() }
     fn cf(&self) -> &ComputeFns { self.compute.as_ref().unwrap_or_else(|| panic!("compute shaders need OpenGL 4.3, this context is {}.{} on {}; test gl.has_compute() first", self.version.0, self.version.1, self.renderer)) }
-    /// Bind a framebuffer and its viewport. Remembered, so code that renders to a texture can restore the caller's target.
-    pub fn bind_fbo(&self, id: u32, w: i32, h: i32) { self.fbo.set((id, w, h)); unsafe { self.glBindFramebuffer(0x8D40, id); self.glViewport(0, 0, w, h); } }
+    /// Bind a framebuffer and set the viewport to all of it. Remembered, so code that renders to a texture can restore the caller's target.
+    pub fn bind_fbo(&self, id: u32, w: i32, h: i32) { self.fbo.set((id, w, h)); self.view.set([0, 0, w, h]); unsafe { self.glBindFramebuffer(0x8D40, id); self.glViewport(0, 0, w, h); } }
+    /// Restrict drawing to a rectangle x, y, w, h of the bound target (pixels, y down). Every 2D and 3D draw sets the one it needs. Does not limit `clear`.
+    pub fn viewport(&self, r: [i32; 4]) { if self.view.get() != r { self.view.set(r); unsafe { self.glViewport(r[0], self.fbo.get().2 - r[1] - r[3], r[2], r[3]); } } }
     pub fn current_fbo(&self) -> (u32, i32, i32) { self.fbo.get() }
     pub fn clear(&self, c: u32) { let f = |s: u32| (c >> s & 255) as f32 / 255.; unsafe { self.glDepthMask(1); self.glClearColor(f(16), f(8), f(0), f(24)); self.glClear(0x4100); } }
     /// Set all fixed state a draw call depends on, so that no draw depends on what ran before it.

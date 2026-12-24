@@ -11,7 +11,7 @@ timestamp: 2026-12-24
 A small Rust library for scientific 3D graphics **and** GUI. It needs system SDL2 and OpenGL 3.3, and no other Rust crates. The example programs are about 0.65 MB and build in seconds.
 
 - **3D:** ray-traced spheres, sticks and arrows with exact depth, labels, lines, meshes, additive particles. Positions live in one texture, so moving 100,000 atoms is a single upload.
-- **GUI:** windows, groups, sliders, numbers, text, check boxes, drop-downs, lists, virtual tables of any length, free canvases.
+- **GUI:** floating and docked windows, groups, sliders, numbers, text, check boxes, drop-downs, lists, virtual tables of any length, free canvases.
 - **Explicit caching:** every GUI node is `Inherit`, `Geom`, `Image` or `Live`. You decide what is kept as an image.
 - **Crisp text** from about 8 px width up, from one 48 KB distance-field font (ASCII only).
 - **Optional compute shaders** when the driver has OpenGL 4.3.

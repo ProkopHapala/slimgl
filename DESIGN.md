@@ -157,7 +157,8 @@ gui.cache(plot, Cache::Image);
 Behaviour:
 - `node.mark_dirty()` walks up to the nearest `Geom`/`Image` ancestor and rebuilds only that one. Enclosing `Image` ancestors are then recomposed using copies of their unchanged children.
 - **Moving a node never makes it dirty.** Every node that is not `Inherit` owns one small primitive buffer (a "unit"), drawn with an offset and a clip rectangle as uniforms. Scrolling works the same way.
-- Resizing or changing the UI scale does make it dirty. Images are drawn 1:1 at whole-pixel positions, so text stays sharp.
+- Resizing makes a unit dirty, and so does anything moving inside it. A new layout compares old and new rectangles, so other units are not touched. A canvas whose size changed asks for new content with `Ev::Paint`.
+- Changing the UI scale makes everything dirty. Images are drawn 1:1 at whole-pixel positions, so text stays sharp.
 - A `Live` child of an `Image` parent is drawn on top, not into the image.
 - `Image` inside `Image` works to any depth: every image node has its own texture, and inner ones are updated first.
 - `Geom` and `Image` give **identical pixels**; `tests/checks.rs` compares them exactly. This needs `gl_FragCoord` in the shader: interpolated coordinates round differently at different screen positions and gave differences of 1/255.
@@ -270,6 +271,7 @@ Others: windows and `group` (nested, collapsible), `row`, `scroll`, `choice` (dr
 - **Retained tree**, not rebuilt each frame. egui's immediate style is convenient but rebuilds everything, which defeats caching.
 - **No callbacks into app state.** Interaction returns events: `for ev in gui.events() { match ev { Ev::Value(id, v) => .. } }`. This avoids Rust borrowing problems; C++ used `std::function`.
 - **Layout:** stack in rows or columns using multiples of the character size. Monospace font, so text width = number of characters. No constraint solver.
+- **Docking:** `gui.dock(window, Side::Left, 280)`; the sides are chosen by the program. The user can drag the edge, collapse it to a strip, pull it out by the title and put it back with the title button. No free drag-and-drop docking, splitting or tabs (decided 2026-12-24). `gui.free_rect()` is what remains for the 3D view: `cam.viewport(gui.free_rect())`.
 - **Text editing:** single line, printable ASCII, cursor, selection, copy/paste. Other characters show as `?`. Accented letters or Greek need a larger atlas plus a character lookup. Text longer than its box is cut, not scrolled.
 - **Redraw on demand:** sleep in `SDL_WaitEvent` unless something is dirty or the simulation runs.
 
