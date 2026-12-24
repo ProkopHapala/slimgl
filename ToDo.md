@@ -49,7 +49,7 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 - [ ] **Table** (implemented: `Ev::Sort`, drag borders, ctrl/shift, `copy_rows`): sort by column, resize columns, several selected rows, copy as text
 - [ ] **Console** (implemented: `prompt` + a list with `push_line`; no wrapping of long lines) with history (`Console.h`; `boc_app/src/panels/console.rs`), and a multi-line read-only text view for logs
 - [ ] **File dialog** (implemented: `FileDialog`), built from tree and list; no extra crate
-- [ ] Translucent cached images (premultiplied alpha, DESIGN.md 4.3)
+- Translucent cached images: **not wanted** (user, 2026-12-24). Translucent windows work with `Cache::Geom`
 
 ## Milestone 3: 2D plots and fields
 
