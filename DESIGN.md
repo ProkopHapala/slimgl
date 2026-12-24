@@ -462,7 +462,7 @@ Check `mists` (60 puffs of fog, integrated exactly, winding way): mean error 0.1
 
 The near and the far cloud overlap softly (one fades out while the other fades in): optical depths add up, so no seam is seen.
 
-Median / 95 % in ms at 150 m/s, 1280x800:
+With the first, simple landscape of flat triangles, median / 95 % in ms at 150 m/s, 1280x800:
 
 | | NVIDIA GTX 1650 | Intel |
 |---|---|---|
@@ -476,7 +476,28 @@ Error against direct drawing at these places: 0.5-1.7 % of the pixels over 30 of
 - `turn` 6 degrees; at 9 the edges of the tiles showed near the horizon, where one mean depth stands for several clouds.
 - The `budget` must suffice (tiles * 2.1 * speed / step / 60 * 4 parts per frame), else corners are missing and tiles disagree.
 
-**Limits.** Single frames still take up to 2-3 times the median, when several strips near the horizon follow each other. The clouds stand still; drifting ones would only change the speed of the eye against them. No shadows of clouds on the ground. The plane stays below 2350 m, since the ground dome begins 32 degrees below the horizon.
+**Limits.** Single frames still take up to 2-3 times the median, when several strips near the horizon follow each other. The clouds stand still; drifting ones would only change the speed of the eye against them. The plane stays below 2350 m, since the ground dome begins 32 degrees below the horizon.
+
+### 5.12 Ground coloured by formulas (`Field::painted`), planes of sheets
+
+`Field::painted(glsl, picture)` gives the surface of `relief` a function `vec3 paint(vec3 p, vec3 n, float px)`: point, normal and size of a pixel there. It returns the colour, or discards. `reach` ends the ground at a distance, for the near part in front of a dome. The far side of the box may lie beyond the end of the view: its corners no longer have a depth of their own, only the hit has. The normal of the ground always points up, also at ridges, where the smooth normal turns away from the eye (this gave black dots).
+
+In `examples/flight.rs`, following the articles of Inigo Quilez, code written anew:
+- **Shape:** 2048 x 2048 heights, 25 m apart. Mountains are a sum of octaves of noise, each divided by 1 + the square of the slope so far. This looks like erosion.
+- **Material** from height, slope and noise: grass, meadow, rock in layers, snow, beach, fields with hedges and furrows, streets. Thin lines are widened to a pixel and made fainter.
+- **Small relief** only in the normal, 8 octaves from 90 m down. Octaves finer than two pixels are left out, so nothing flickers and far ground costs less.
+- **Light:** sun, sky and light thrown back. Shadows of mountains, forest, towns and openness to the sky are made once, 1024 x 1024.
+- **Shadows of clouds:** density added up along the sun into one picture, looked up where the way to the sun crosses the lower side of the clouds. It is applied together with the haze, so one lookup serves ground, trees, houses, sea and planes, and the pictures of the dome need no renewal.
+- **Sea:** colour from its depth, waves in the normal.
+
+The planes are quadratic triangles (`sheet`): wings with NACA airfoils of four digits, a Sears-Haack body, engines turned over the lip. They keep their places to each other, so the patches never change: camera and sun are turned into the frame of the plane instead.
+
+Median in ms at 150 m/s, 1280x800, at the same four places. The NVIDIA card was shared with other programs, best of three runs; to be repeated on a quiet card.
+
+| | NVIDIA GTX 1650 | Intel |
+|---|---|---|
+| everything directly | 15-49 | 36-94 |
+| domes | 9-11 | 19-34 |
 
 ## 6. Existing code to reuse
 

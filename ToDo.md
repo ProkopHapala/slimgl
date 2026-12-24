@@ -86,7 +86,8 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 - [ ] **Large height maps without triangles** (implemented: `Field::relief`; `examples/map.rs`). Maps larger than the memory of the GPU: DESIGN.md 5.5, deferred
 - [ ] **Far things from prerendered views with depth** (implemented: `Far`; `examples/forest.rs`; DESIGN.md 5.4): 20,000 trees of 5040 parts in 9 ms on NVIDIA. Not there: clouds, large things that change
 - [ ] **The whole distance as a dome of pictures, renewed little by little** (implemented: `Dome`, `Camera::sun`, `Camera::sees`; `examples/panorama.rs`; check `domes`; DESIGN.md 5.10): three pictures per tile from a triangle of eyes. With a rich distance 4.8 ms instead of 30 on NVIDIA. Volumetric clouds: `Dome::soft`, check `mists`, `examples/flight.rs`, DESIGN.md 5.11
-- [ ] Flight: even out the frames (strips of different cost), shadows of clouds, drifting clouds
+- [ ] Flight: even out the frames (strips of different cost), drifting clouds
+- [ ] Ground coloured by formulas (implemented: `Field::painted`, `Field::reach`; check `relief`; `examples/flight.rs`; DESIGN.md 5.12). Times to be repeated on a quiet NVIDIA card
 - [ ] `Far`: smaller pictures as means of the larger ones, against glittering of distant copies
 - [ ] **Static maps from above and at limited tilt** (implemented: `Map`; `examples/world.rs`): no search along the ray, dense or sparse, tiles may be added and removed at any time
 - [ ] **Quadratic Bezier triangles** (implemented: `Patches`; `examples/shapes.rs`), also through corners with given normals
