@@ -6,7 +6,7 @@ use std::rc::Rc;
 fn main() {
     let (w, h) = (640, 480); let mut win = Window::offscreen(w, h, 1); println!("GL {}.{} {}  compute: {}", win.gl.version.0, win.gl.version.1, win.gl.renderer, win.gl.has_compute());
     std::fs::create_dir_all("debug/checks").unwrap();
-    cache(&mut win); input(&mut win); scroll_and_live(&mut win); dock(&mut win); widgets(&mut win); views(); depth(&mut win); offcentre(&mut win); inside(&mut win); labels(&mut win); compute(&win); win.gl.check("end of checks"); println!("all checks passed");
+    cache(&mut win); input(&mut win); scroll_and_live(&mut win); dock(&mut win); widgets(&mut win); views(); depth(&mut win); offcentre(&mut win); inside(&mut win); smooth(&mut win); labels(&mut win); compute(&win); win.gl.check("end of checks"); println!("all checks passed");
 }
 fn save(win: &Window, n: &str) { let t = win.target(); gpu::write_png(&format!("debug/checks/{n}.png"), t.w, t.h, &t.pixels()); }
 fn frame(win: &mut Window, gui: &mut Gui) -> Vec<[u8; 4]> { win.target().bind(); win.gl.clear(0xFF101418); gui.draw(); win.gl.check("gui"); win.target().pixels() }
@@ -104,7 +104,7 @@ fn views() { let mut c = Camera::new(); for (v, b, r, u) in [(View::Xy, false, [
 
 /// A 3D view in a part of the window: drawing, picking and projection must agree there, and nothing may be drawn outside.
 fn offcentre(win: &mut Window) {
-    let gl = win.gl.clone(); let font = Gui::new(&gl).font().clone(); let mut v = GraphView::new(&gl, &font); let p: Vec<[f32; 4]> = (0..27).map(|i| [(i % 3) as f32 * 2., (i / 3 % 3) as f32 * 2., (i / 9) as f32 * 2., 0.7]).collect(); v.set_pos(&p); v.set_points(&(0..27).map(|i| [i, rgb(0x4090D0)]).collect::<Vec<_>>());
+    let gl = win.gl.clone(); let font = Gui::new(&gl).font().clone(); let mut v = GraphView::new(&gl, &font); v.smooth = false; let p: Vec<[f32; 4]> = (0..27).map(|i| [(i % 3) as f32 * 2., (i / 3 % 3) as f32 * 2., (i / 9) as f32 * 2., 0.7]).collect(); v.set_pos(&p); v.set_points(&(0..27).map(|i| [i, rgb(0x4090D0)]).collect::<Vec<_>>());
     let r = [200, 70, 330, 290]; let mut cam = Camera::new(); cam.viewport(r); cam.fit(&p); cam.zoom *= 0.6; cam.look([0.5, 0.4, 1.], [0., 1., 0.]); // zoomed in, so that spheres cross the border
     for persp in [false, true] { cam.persp = persp; win.target().bind(); gl.clear(0xFFFFFFFF); v.draw(&cam); let d = win.target().depths(); let (mut hits, mut bad, mut out) = (0, 0, 0);
         for y in 0..480i32 { for x in 0..640i32 { let g = d[(y * 640 + x) as usize]; let inside = (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y); if !inside { out += (g < 1.) as i32; continue; } let (ro, rd) = cam.ray(x as f32 + 0.5, y as f32 + 0.5); match pick_point(&p, 1., ro, rd) { Some((_, t)) => { hits += 1; let q = cam.project(madd(ro, rd, t)).unwrap(); let e = (q[2] - g).abs().max((q[0] - x as f32 - 0.5).abs() * 1e-3); bad += (e > 1e-4) as i32; } None => bad += (g < 1.) as i32 } } }
@@ -114,7 +114,7 @@ fn offcentre(win: &mut Window) {
 
 /// Depth buffer against the same rays computed on the CPU.
 fn depth(win: &mut Window) {
-    let gl = win.gl.clone(); let font = Gui::new(&gl).font().clone(); let mut v = GraphView::new(&gl, &font); let mut cam = Camera::new(); cam.resize(640, 480);
+    let gl = win.gl.clone(); let font = Gui::new(&gl).font().clone(); let mut v = GraphView::new(&gl, &font); v.smooth = false; let mut cam = Camera::new(); cam.resize(640, 480);
     let mut s = 1u32; let mut rnd = || { s ^= s << 13; s ^= s >> 17; s ^= s << 5; s as f32 / u32::MAX as f32 }; let p: Vec<[f32; 4]> = (0..60).map(|_| [rnd() * 8. - 4., rnd() * 6. - 3., rnd() * 6. - 3., 0.2 + 0.5 * rnd()]).collect(); let st: Vec<Stick> = (0..59).map(|i| Stick { ci: rgb(0xE05050), cj: rgb(0x50A0E0), ..Stick::new(i, i + 1, 0.12, 0) }).collect();
     v.set_pos(&p); v.set_points(&(0..60).map(|i| [i, rgb(0x4090D0 + i * 0x030000)]).collect::<Vec<_>>()); v.set_sticks(&st); cam.fit(&p); cam.look([0.5, 0.4, 1.], [0., 1., 0.]);
     for (persp, shift) in [(false, 0.), (true, 0.), (false, 0.3), (true, -0.2)] { cam.persp = persp; cam.shift_x = shift;
@@ -131,6 +131,20 @@ fn depth(win: &mut Window) {
     }
     // picking through the rendered image position: project, then ray back
     let mut worst = 0f32; for q in &p { let s = cam.project(xyz(*q)).unwrap(); let (ro, rd) = cam.ray(s[0], s[1]); let d = sub(xyz(*q), ro); worst = worst.max(norm(sub(d, mul(rd, dot(d, rd))))); } println!("project -> ray round trip: {worst:.1e}"); assert!(worst < 1e-3);
+}
+
+/// Soft outlines against the same scene rendered 4x larger and averaged. Depth may change only along edges.
+fn smooth(win: &mut Window) {
+    let gl = win.gl.clone(); let font = Gui::new(&gl).font().clone(); let mut v = GraphView::new(&gl, &font); let mut cam = Camera::new(); let (w, h) = (480, 360); let p = [[-2., -1.2, 0., 0.8], [1.8, 1., 1., 0.5], [1.5, -1.3, -1., 0.35], [-1.7, 1.4, 0.5, 0.15], [0.2, 0., 2., 0.25], [3., 0.2, 0., 0.45], [-3., 1., 0., 0.05], [-3., 0.5, 0., 0.02]]; // every stick end is inside a sphere: flat ends have hard edges by design
+    v.set_pos(&p); v.set_points(&(0..8).map(|i| [i, rgb([0xD04040, 0x4070D0, 0x40A050, 0x303030, 0xE0A020, 0x802080, 0, 0][i as usize])]).collect::<Vec<_>>()); let mut st: Vec<Stick> = [(0, 1), (1, 2), (3, 4), (4, 5), (2, 5)].iter().map(|&(i, j)| Stick { cj: rgb(0x60A0C0), ..Stick::new(i, j, 0.12, rgb(0x707070)) }).collect(); st[4].rj = 0.4; v.set_sticks(&st); v.set_arrows(&[[0.; 4], [0., 0., 0., 0.], [-1., 0.6, 0.3, 0.], [0., -1.2, 0.5, 0.], [0.; 4], [0.; 4], [0.; 4], [0.; 4]]); v.arrow_radius = 0.07;
+    let big = Target::new(&gl, w * 4, h * 4, true); let small = Target::new(&gl, w, h, true); cam.resize(w, h); cam.fit(&p); cam.look([0.3, 0.4, 1.], [0., 1., 0.]);
+    for persp in [false, true] { cam.persp = persp; if persp { cam.zoom *= 0.8; cam.fov = 1.2; } let mut shot = |t: &Target, cam: &Camera, on: bool| { v.smooth = on; t.bind(); gl.clear(0xFFFFFFFF); v.draw(cam); (t.pixels(), t.depths()) };
+        let (hard, dh) = shot(&small, &cam, false); let (soft, ds) = shot(&small, &cam, true); gpu::write_png(&format!("debug/checks/smooth_{}.png", if persp { "persp" } else { "ortho" }), w, h, &soft); gpu::write_png(&format!("debug/checks/hard_{}.png", if persp { "persp" } else { "ortho" }), w, h, &hard); let mut c4 = cam.clone(); c4.resize(w * 4, h * 4); let (b, _) = shot(&big, &c4, false);
+        let refr: Vec<[f32; 3]> = (0..(w * h) as usize).map(|i| { let (x, y) = (i % w as usize, i / w as usize); std::array::from_fn(|c| (0..16).map(|k| b[(y * 4 + k / 4) * 4 * w as usize + x * 4 + k % 4][c] as f32).sum::<f32>() / 16.) }).collect();
+        let edge: Vec<usize> = (0..refr.len()).filter(|&i| (0..3).any(|c| (hard[i][c] as f32 - refr[i][c]).abs() > 12.)).collect(); let rms = |a: &[[u8; 4]]| (edge.iter().map(|&i| (0..3).map(|c| (a[i][c] as f32 - refr[i][c]).powi(2)).sum::<f32>()).sum::<f32>() / (3 * edge.len()) as f32).sqrt();
+        let err: Vec<[u8; 4]> = (0..refr.len()).map(|i| { let e = (0..3).map(|c| (soft[i][c] as f32 - refr[i][c]).abs()).fold(0., f32::max) as u8; [e, e, e, 255] }).collect(); gpu::write_png(&format!("debug/checks/smooth_error_{}.png", if persp { "persp" } else { "ortho" }), w, h, &err);
+        let changed = (0..hard.len()).filter(|&i| hard[i] != soft[i]).count(); println!("smooth persp={persp}: rms error on {} edge pixels {:.1} hard, {:.1} soft (of 255); {changed} pixels changed", edge.len(), rms(&hard), rms(&soft)); let nd = (0..dh.len()).filter(|&i| (dh[i] - ds[i]).abs() > 1e-2).count(); assert!(rms(&soft) < 0.4 * rms(&hard) && nd <= edge.len(), "soft outlines are off: {nd} depths changed"); }
+    win.target().bind(); gl.check("smooth");
 }
 
 /// The eye inside a long wide stick: only back faces of the bounding box are in front of us.

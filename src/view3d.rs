@@ -73,18 +73,20 @@ vec4 unpack(uint c){ return vec4(c>>16&255u,c>>8&255u,c&255u,c>>24)/255.; }\n";
 const POS: &str = "uniform sampler2D P,Q; vec4 at(sampler2D t,int i){ return texelFetch(t,ivec2(i&1023,i>>10),0); }\n";
 const DEPTH: &str = "void setDepth(vec3 h){ vec4 c=VP*vec4(h,1); float z=c.z/c.w*.5+.5; if(c.w<=0.||z<0.||z>1.) discard; gl_FragDepth=z; }\n";
 
+const PXW: &str = "float pxw(vec4 h){ return (VP*vec4(Up,0)).y*.5*Vp.y/h.w; }\n"; // pixels per world unit at a clip-space point
 // Quad perpendicular to the ray through the centre; in perspective it is enlarged to the tangent cone (d/sqrt(d^2-r^2)).
 const PT_V: &str = "layout(location=0) in uvec2 a; uniform float Rs; out vec3 wp; out vec2 q; flat out vec4 c; flat out vec4 col;
 void main(){ c=at(P,int(a.x)); c.w*=Rs; col=unpack(a.y); q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vec3 d=dirTo(c.xyz); float s=c.w;
   if(Vp.z>.5){ float l=length(c.xyz-Eye); s=l>c.w*1.0001?s*l/sqrt(l*l-c.w*c.w):0.; }
   vec3 u=normalize(cross(d,abs(dot(d,Up))<.99?Up:Rt)), v=cross(u,d); wp=c.xyz+(u*q.x+v*q.y)*s; gl_Position=VP*vec4(wp,1); }";
-const SPH_F: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; out vec4 o;
-void main(){ vec3 d=dirTo(wp), p=wp-c.xyz; float b=dot(p,d), k=b*b-dot(p,p)+c.w*c.w; if(k<0.) discard; vec3 h=p-d*(b+sqrt(k)); setDepth(h+c.xyz); o=vec4(col.rgb*shade(h/c.w),col.a); }";
+const RIMD: &str = "float rimd(vec2 q){ float r=length(q); return (r-1.)/max(length(vec2(dFdx(r),dFdy(r))),1e-9); }\n"; // pixels outside the silhouette |q|=1
+const SPH_F: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; uniform float Sm; out vec4 o;
+void main(){ if(Sm>0.&&rimd(q)>-Sm) discard; vec3 d=dirTo(wp), p=wp-c.xyz; float b=dot(p,d), k=b*b-dot(p,p)+c.w*c.w; if(k<0.) discard; vec3 h=p-d*(b+sqrt(k)); setDepth(h+c.xyz); o=vec4(col.rgb*shade(h/c.w),col.a); }";
 const GLOW_F: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; out vec4 o; void main(){ float r=dot(q,q); if(r>1.) discard; o=vec4(col.rgb,col.a*(1.-r)*(1.-r)); }";
 
 // Sticks and arrows: 14-vertex strip of a bounding box, back faces only, then an exact capped cone (after Inigo Quilez, iCappedCone).
 const BOX: &str = "vec3 corner(int i){ int b=1<<i; return vec3((0x287a&b)!=0,(0x02af&b)!=0,(0x31e3&b)!=0)*2.-1.; }
-void box(vec3 a,vec3 b,float ra,float rb){ vec3 x=b-a; float l=length(x); x=l>1e-9?x/l:vec3(0,0,1); vec3 y=normalize(cross(x,abs(x.z)<.8?vec3(0,0,1):vec3(1,0,0))), z=cross(x,y), k=corner(gl_VertexID); float r=max(ra,rb); wp=(a+b)*.5+x*k.x*l*.5+(y*k.y+z*k.z)*r; A=a; B=b; R=vec2(ra,rb); gl_Position=l>1e-9?VP*vec4(wp,1):vec4(2,2,2,1); }\n";
+uniform float Sm; void box(vec3 a,vec3 b,float ra,float rb){ if(Sm>0.){ ra=max(ra-Sm/pxw(VP*vec4(a,1)),0.); rb=max(rb-Sm/pxw(VP*vec4(b,1)),0.); } /* 1/pxw is linear in depth, so this holds even with an end behind the eye */ vec3 x=b-a; float l=length(x); x=l>1e-9?x/l:vec3(0,0,1); vec3 y=normalize(cross(x,abs(x.z)<.8?vec3(0,0,1):vec3(1,0,0))), z=cross(x,y), k=corner(gl_VertexID); float r=max(ra,rb); wp=(a+b)*.5+x*k.x*l*.5+(y*k.y+z*k.z)*r; A=a; B=b; R=vec2(ra,rb); gl_Position=l>1e-9&&r>0.?VP*vec4(wp,1):vec4(2,2,2,1); }\n";
 const ST_OUT: &str = "out vec3 wp; flat out vec3 A,B; flat out vec2 R; flat out vec4 ca,cb;\n";
 const STK_V: &str = "layout(location=0) in uvec4 ij; layout(location=1) in vec2 r; uniform float Rs; void main(){ vec3 a=at(P,int(ij.x)).xyz,b=at(P,int(ij.y)).xyz; ca=unpack(ij.z); cb=unpack(ij.w); box(a,b,r.x*Rs,r.y*Rs); }";
 const ARW_V: &str = "uniform vec4 Ar; uniform vec4 Ac; void main(){ int i=gl_InstanceID>>1; vec3 a=at(P,i).xyz, v=at(Q,i).xyz*Ar.x; float l=length(v), h=min(Ar.y*5.,l*.5); vec3 m=a+v*(l>1e-9?(l-h)/l:0.); ca=cb=Ac; if((gl_InstanceID&1)==0) box(a,m,Ar.y,Ar.y); else box(m,a+v,Ar.y*2.2,0.); }";
@@ -93,6 +95,20 @@ void main(){ vec3 rd=dirTo(wp), ba=B-A; float ra=R.x,rb=R.y,m0=dot(ba,ba); vec3 
   if(m1<0.&&m2>0.){ vec3 e=oa-rd*(m1/m2); if(dot(e,e)<ra*ra){ t=-m1/m2; n=-ba/sqrt(m0); } } else if(m9>0.&&m2<0.){ vec3 e=ob-rd*(m9/m2); if(dot(e,e)<rb*rb){ t=-m9/m2; n=ba/sqrt(m0); } }
   if(t<0.){ float rr=ra-rb,hy=m0+rr*rr,k2=m0*m0-m2*m2*hy,k1=m0*m0*m3-m1*m2*hy+m0*ra*rr*m2,k0=m0*m0*m5-m1*m1*hy+m0*ra*(rr*m1*2.-m0*ra),h=k1*k1-k2*k0; if(h<0.) discard; t=(-k1-sqrt(h))/k2; float y=m1+t*m2; if(y<0.||y>m0) discard; n=normalize(m0*(m0*(oa+t*rd)+rr*ba*ra)-ba*hy*y); }
   vec3 p=ro+t*rd; setDepth(p); vec4 c=dot(p-A,ba)<.5*m0?ca:cb; o=vec4(c.rgb*shade(n),c.a); }";
+
+// Soft outlines: the solid pass stops half a pixel (uniform Sm) inside the exact silhouette; then a fringe of falling coverage, up to half a
+// pixel outside, is blended over everything solid, without writing depth. The fringe also reaches 1 px further in, below the solid part: no gaps.
+// Only edges are drawn, so it is much cheaper than multisampling (DESIGN.md 5.2). End caps of sticks stay hard.
+const PT_SV: &str = "layout(location=0) in uvec2 a; uniform float Rs; out vec3 wp; out vec2 q; flat out vec4 c; flat out vec4 col;
+void main(){ c=at(P,int(a.x)); c.w*=Rs; col=unpack(a.y); vec3 d=dirTo(c.xyz); float s=c.w; if(Vp.z>.5){ float l=length(c.xyz-Eye); s=l>c.w*1.0001?s*l/sqrt(l*l-c.w*c.w):0.; }
+  float k=s*pxw(VP*vec4(c.xyz,1)); if(k<=0.){ gl_Position=vec4(2,2,2,1); return; } col.a*=min(k,1.); q=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*(1.+1./k); vec3 u=normalize(cross(d,abs(dot(d,Up))<.99?Up:Rt)), v=cross(u,d); wp=c.xyz+(u*q.x+v*q.y)*s; gl_Position=VP*vec4(wp,1); }";
+const PT_SF: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; out vec4 o; void main(){ float d=rimd(q), a=min(.5-d,1.); if(d<-1.5||a<=0.) discard; o=vec4(col.rgb*shade(normalize(wp-c.xyz)),col.a*a); }";
+// Both silhouette lines of a capped cone. Contact angle f from the direction v towards the eye: cos f = (r - tan(slope) t.x)/|t_perp|, without r in orthographic projection.
+const STK_S: &str = "out float e,t; out vec3 n; flat out vec4 ca,cb; bool rim(vec3 p,float r,vec3 x,float tb,float side,out vec3 q,out vec3 m){ vec3 T=Vp.z>.5?Eye-p:-Fwd; float tx=dot(T,x); vec3 v=T-x*tx; float D=length(v), c=((Vp.z>.5?r:0.)-tb*tx)/max(D,1e-9); if(D<1e-6||abs(c)>=1.) return false; v/=D; vec3 o=v*c+cross(x,v)*side*sqrt(1.-c*c); q=p+o*r; m=normalize(o+x*tb); return true; }
+void box(vec3 a,vec3 b,float ra,float rb){ gl_Position=vec4(2,2,2,1); int i=gl_VertexID, k=i<5?min(i,3):max(i,6)-6; float side=i<5?-1.:1., l=length(b-a); if(l<1e-9) return; vec3 x=(b-a)/l,A,B,na,nb; float tb=(ra-rb)/l; if(!rim(a,ra,x,tb,side,A,na)||!rim(b,rb,x,tb,side,B,nb)) return;
+  vec4 p=VP*vec4(A,1),q=VP*vec4(B,1); float dp=p.z+p.w,dq=q.z+q.w,tp=0.,tq=1.; if(dp<0.&&dq<0.) return; if(dp<0.){ tp=dp/(dp-dq); p=mix(p,q,tp); } else if(dq<0.){ tq=1.-dq/(dq-dp); q=mix(q,p,dq/(dq-dp)); }
+  vec2 d=(q.xy/q.w-p.xy/p.w)*Vp.xy; float dl=length(d); if(dl<1e-6) return; d/=dl; bool f=(k&1)==0; e=float(k>>1)*2.-1.5; t=f?tp:tq; n=f?na:nb; vec4 h=f?p:q; float w=min(2.*max(ra,rb)*pxw(h),1.); ca.a*=w; cb.a*=w; gl_Position=h+vec4(vec2(d.y,-d.x)*side*e*2./Vp.xy*h.w,0,0); }\n";
+const STK_SF: &str = "in float e,t; in vec3 n; flat in vec4 ca,cb; out vec4 o; void main(){ vec4 c=t<.5?ca:cb; o=vec4(c.rgb*shade(normalize(n)),c.a*min(.5-e,1.)); }";
 
 // Segments with a width in pixels. Clipped at the near plane before the divide.
 const SEG_BODY: &str = "out float e; flat out float hw; out vec4 col;
@@ -119,7 +135,9 @@ impl Stick { pub fn new(i: usize, j: usize, r: f32, c: u32) -> Stick { Stick { i
 /// Change what is drawn through the public fields; call the `set_*` functions only when that data changes.
 pub struct GraphView {
     gl: Rc<Gl>, /** positions xyz + radius; a compute shader may write to it directly */ pub pos: Array4, vec: Array4, pts: VBuf, stk: VBuf, lab: VBuf, none: Empty, font: Rc<Tex>, stage: Vec<[f32; 4]>,
-    sph: Shader, glow: Shader, stick: Shader, flat: Shader, label: Shader, arrow: Shader,
+    sph: Shader, glow: Shader, stick: Shader, flat: Shader, label: Shader, arrow: Shader, sph_s: Shader, stick_s: Shader, arrow_s: Shader,
+    /// Antialiased outlines of spheres, sticks and arrows. Draw other solid objects before this view, or they cover the soft edges.
+    pub smooth: bool,
     pub style: PointStyle, /** multiplies all point radii; 0 hides points */ pub point_scale: f32, /** multiplies all stick radii; 0 hides sticks */ pub stick_scale: f32,
     /// If > 0, sticks are drawn as flat lines of this many pixels: cheaper, for very large systems.
     pub line_px: f32,
@@ -130,7 +148,7 @@ impl GraphView {
     pub fn new(gl: &Rc<Gl>, font: &Rc<Tex>) -> GraphView {
         let sh = |v: &[&str], f: &[&str]| Shader::new(gl, &format!("{COM}{POS}{}", v.concat()), &format!("{COM}{}", f.concat()));
         GraphView { gl: gl.clone(), pos: Array4::new(gl, 1), vec: Array4::new(gl, 1), pts: VBuf::new(gl, &[Attr::U(2)], true), stk: VBuf::new(gl, &[Attr::U(4), Attr::F(2)], true), lab: VBuf::new(gl, &[Attr::U(4)], true), none: Empty::new(gl), font: font.clone(), stage: vec![],
-            sph: sh(&[PT_V], &[DEPTH, SPH_F]), glow: sh(&[PT_V], &[GLOW_F]), stick: sh(&[ST_OUT, BOX, STK_V], &[DEPTH, STK_F]), arrow: sh(&[ST_OUT, BOX, ARW_V], &[DEPTH, STK_F]), flat: sh(&[SEG_BODY, FLT_V], &[LIN_F]), label: sh(&[LAB_V], &[LAB_F]),
+            sph: sh(&[PT_V], &[RIMD, DEPTH, SPH_F]), glow: sh(&[PT_V], &[GLOW_F]), stick: sh(&[ST_OUT, PXW, BOX, STK_V], &[DEPTH, STK_F]), arrow: sh(&[ST_OUT, PXW, BOX, ARW_V], &[DEPTH, STK_F]), flat: sh(&[SEG_BODY, FLT_V], &[LIN_F]), label: sh(&[LAB_V], &[LAB_F]), sph_s: sh(&[PXW, PT_SV], &[RIMD, PT_SF]), stick_s: sh(&[PXW, STK_S, STK_V], &[STK_SF]), arrow_s: sh(&[PXW, STK_S, ARW_V], &[STK_SF]), smooth: true,
             style: PointStyle::Sphere, point_scale: 1., stick_scale: 1., line_px: 0., label_size: 8., label_px: true, label_offset: [0.; 2], label_color: 0xFF000000, arrow_scale: 1., arrow_radius: 0.05, arrow_color: 0xFF20A020 }
     }
     /// Positions xyz + radius. The only call needed when things move.
@@ -147,12 +165,16 @@ impl GraphView {
     fn check(&self) { // an index beyond the positions would read stale memory and draw nonsense without any error
         let m = [("points", self.pts.n), ("sticks", self.stk.n)]; assert!(self.pos.n > 0 || m.iter().all(|x| x.1 == 0), "GraphView: {m:?} set but there are no positions"); assert!(self.vec.n == 0 || self.vec.n == self.pos.n, "GraphView: {} arrows for {} positions", self.vec.n, self.pos.n); }
     pub fn draw(&self, cam: &Camera) {
-        self.check(); let g = &self.gl; let bind = |s: &Shader| { cam.set(g, s); s.i("P", 1).i("Q", 2).i("T", 0).f("Rs", 1.); }; self.pos.tex.bind(1); self.vec.tex.bind(2); self.font.bind(0);
+        self.check(); let g = &self.gl; let bind = |s: &Shader| { cam.set(g, s); s.i("P", 1).i("Q", 2).i("T", 0).f("Rs", 1.).f("Sm", if self.smooth { 0.5 } else { 0. }); }; self.pos.tex.bind(1); self.vec.tex.bind(2); self.font.bind(0);
         // Solid things first: antialiased lines write depth at their soft edges too and would cut gaps into anything drawn later behind them.
         let glow = self.style == PointStyle::Glow; let points = || if self.point_scale > 0. { let s = if glow { &self.glow } else { &self.sph }; g.state(true, !glow, if glow { Blend::Add } else { Blend::Off }, false); bind(s); s.f("Rs", self.point_scale); self.pts.strips(4); };
         if !glow { points(); }
         if self.stick_scale > 0. { if self.line_px > 0. { g.state(true, true, Blend::Alpha, false); bind(&self.flat); self.flat.f("Lw", self.line_px); self.stk.strips(4); } else { g.state(true, true, Blend::Off, true); bind(&self.stick); self.stick.f("Rs", self.stick_scale); self.stk.strips(14); } }
         if self.vec.n > 0 { let c = unpack(self.arrow_color); g.state(true, true, Blend::Off, true); bind(&self.arrow); self.arrow.v4("Ar", [self.arrow_scale, self.arrow_radius, 0., 0.]).v4("Ac", c); self.none.strips(14, 2 * self.vec.n); }
+        if self.smooth { g.state(true, false, Blend::Alpha, false);
+            if !glow && self.point_scale > 0. { bind(&self.sph_s); self.sph_s.f("Rs", self.point_scale); self.pts.strips(4); }
+            if self.stick_scale > 0. && self.line_px <= 0. { bind(&self.stick_s); self.stick_s.f("Rs", self.stick_scale); self.stk.strips(10); }
+            if self.vec.n > 0 { bind(&self.arrow_s); self.arrow_s.v4("Ar", [self.arrow_scale, self.arrow_radius, 0., 0.]).v4("Ac", unpack(self.arrow_color)); self.none.strips(10, 2 * self.vec.n); } }
         if glow { points(); }
         if self.lab.n > 0 { g.state(true, false, Blend::Alpha, false); bind(&self.label); self.label.f("Rs", self.point_scale).v4("Lb", [self.label_size, self.label_px as i32 as f32, self.label_offset[0], self.label_offset[1]]).v4("Lc", unpack(self.label_color)); self.lab.strips(4); }
     }

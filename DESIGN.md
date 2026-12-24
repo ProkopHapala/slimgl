@@ -229,6 +229,16 @@ Moving atoms = upload positions only. `examples/bench.rs`: 103,823 atoms, 304,84
 
 The GTX was about 20% busy with other programs. Spheres and sticks are exact ray intersections; depth agrees with rays computed on the CPU to 1e-4 of the depth range.
 
+**Smooth outlines** (`GraphView::smooth`, on by default). The solid pass stops half a pixel inside the exact silhouette, then a thin fringe with falling coverage is blended along it, without writing depth. Only edges are drawn. Same bench, GPU ms:
+
+| Drawn | Intel: hard | fringe | 4x multisampling | GTX 1650: hard | fringe | 4x multisampling |
+|---|---|---|---|---|---|---|
+| Spheres | 0.9 | 1.6 | 2.0 | 1.1 | 1.4 | 2.6 |
+| Ray-traced sticks | 7.3 | 12.1 | 18.8 | 4.2-5.5 | 5.5 | 5.5 |
+| Spheres + sticks | 8.1 | 13.4 | 20.6 | 4.9 | 6.5 | 7.4 |
+
+The multisampling numbers are a lower limit: ray-traced edges would need coverage from the shader as well. Against a 4x larger reference the rms error at edges falls from 56 to 15 (orthographic) and from 55 to 19 (perspective), of 255. Still hard: open flat ends of sticks, seams where two bodies meet, triangle meshes. Draw other solid objects before a `GraphView`. The first bench line of the table above (3.9 ms for spheres on Intel) includes the GPU waking up; warmed up it is 0.9.
+
 A compute shader can move points directly inside the position texture (`examples/particles.rs`), so nothing is copied.
 
 This is **not a new idea for us**: `FireCore/web/common_js/MeshRenderer.js` already does it with `uPosTex`. Port that design.
@@ -300,7 +310,7 @@ Done and checked by `tests/checks.rs` on Intel and NVIDIA, on GL 4.6 and with th
 
 What comes next is in [ToDo.md](ToDo.md).
 
-Known gaps: no antialiasing of sphere and stick outlines; cached GUI images are always opaque; no high-DPI scaling (`CH`, `ROW` are constants); one window per program tested; Windows, macOS and WASM not tried; several translucent meshes are not sorted; the keyboard reaches only text and number fields (Tab), not buttons or lists.
+Known gaps: triangle meshes and flat stick ends have hard edges; cached GUI images are always opaque; no high-DPI scaling (`CH`, `ROW` are constants); one window per program tested; Windows, macOS and WASM not tried; several translucent meshes are not sorted; the keyboard reaches only text and number fields (Tab), not buttons or lists.
 
 **Budget:** full GUI + 3D app below 1.5 MB before domain code (now 0.65), clean build below 15 s (now 4.3 s with all examples).
 
