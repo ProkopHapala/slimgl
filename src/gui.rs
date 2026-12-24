@@ -63,12 +63,25 @@ impl Default for Theme { fn default() -> Self { Theme { bg: 0xFF30343A, title: 0
 /// Row height, character width, padding (px).
 const ROW: i32 = 18; const C: i32 = CH as i32; const PAD: i32 = 3; const LINE: i32 = 16; const BAR: i32 = 8; const DOCK_MIN: i32 = 60;
 
-pub struct Gui { gl: Rc<Gl>, pub d2: Draw2, nodes: Vec<Node>, roots: Vec<u32>, events: Vec<Ev>, relayout: bool, redraw: bool, grab: Grab, hover: Option<u32>, popup: Option<(u32, Option<usize>)>, edit: Option<Edit>, mouse: [f32; 2], size: [i32; 2], mods: u16, docks: Vec<Dock>, free: [i32; 4], edge: Option<usize>, tip: Option<u32>, scratch: DrawList, over: DrawList, pub stats: Stats, pub theme: Theme,
+pub struct Gui { gl: Rc<Gl>, pub d2: Draw2, nodes: Vec<Node>, roots: Vec<u32>, events: Vec<Ev>, relayout: bool, redraw: bool, grab: Grab, hover: Option<u32>, popup: Option<(u32, Option<usize>)>, edit: Option<Edit>, mouse: [f32; 2], /** pixels */ screen: [i32; 2], /** the same in layout units, rounded up */ size: [i32; 2], scale: f32, mods: u16, docks: Vec<Dock>, free: [i32; 4], edge: Option<usize>, tip: Option<u32>, scratch: DrawList, over: DrawList, pub stats: Stats, pub theme: Theme,
     /// Outline units by cache mode (green Geom, blue Image, red Live; yellow = just rebuilt) and show counters.
     pub debug: bool }
 
 impl Gui {
-    pub fn new(gl: &Rc<Gl>) -> Gui { let (_, w, h) = gl.current_fbo(); Gui { gl: gl.clone(), d2: Draw2::new(gl), nodes: vec![], roots: vec![], events: vec![], relayout: false, redraw: true, grab: Grab::None, hover: None, popup: None, edit: None, mouse: [-1.; 2], size: [w, h], mods: 0, docks: vec![], free: [0, 0, w, h], edge: None, tip: None, scratch: DrawList::new(), over: DrawList::new(), stats: Stats::default(), theme: Theme::default(), debug: false } }
+    pub fn new(gl: &Rc<Gl>) -> Gui { let (_, w, h) = gl.current_fbo(); Gui { gl: gl.clone(), d2: Draw2::new(gl), nodes: vec![], roots: vec![], events: vec![], relayout: false, redraw: true, grab: Grab::None, hover: None, popup: None, edit: None, mouse: [-1.; 2], screen: [w, h], size: [w, h], scale: 1., mods: 0, docks: vec![], free: [0, 0, w, h], edge: None, tip: None, scratch: DrawList::new(), over: DrawList::new(), stats: Stats::default(), theme: Theme::default(), debug: false } }
+    /// Size of everything in the GUI, for high-DPI screens: 1.5 makes a row 27 px high. Sizes and positions given to the GUI, and those a canvas
+    /// is painted with, are in units of `scale` pixels. The mouse, `rect` and `free_rect` are in real pixels.
+    #[track_caller] pub fn set_scale(&mut self, s: f32) { assert!((0.5..=4.).contains(&s), "gui: scale {s} is not in 0.5..4"); if s == self.scale { return; } self.scale = s; self.fit_screen(); self.relayout = true; for n in &mut self.nodes { if let Some(u) = &mut n.unit { u.dirty = true; u.stale = true; } } }
+    pub fn scale(&self) -> f32 { self.scale }
+    /// Layout units to whole pixels.
+    fn px(&self, x: i32) -> i32 { if self.scale == 1. { x } else { (x as f32 * self.scale).round() as i32 } }
+    fn px_rect(&self, r: [i32; 4]) -> [i32; 4] { let (a, b) = (self.px(r[0]), self.px(r[1])); [a, b, self.px(r[0] + r[2]) - a, self.px(r[1] + r[3]) - b] }
+    /// Pixel position of a node: rounded step by step from the window down, so it does not depend on which nodes are cached.
+    fn px_origin(&self, mut n: u32) -> [i32; 2] { let mut o = [0; 2]; loop { let a = &self.nodes[n as usize]; o[0] += self.px(a.r[0]); o[1] += self.px(a.r[1]); match a.parent { Some(p) => n = p, None => return o } } }
+    /// Pixel size of a node. Docked windows end exactly where the next one starts.
+    fn px_size(&self, n: u32) -> [i32; 2] { let r = self.nodes[n as usize].r; if self.is_docked(Id(n)) { let q = self.px_rect(r); [q[2], q[3]] } else { [self.px(r[2]), self.px(r[3])] } }
+    /// Convert overlay primitives, given in layout units on the screen and belonging to node `n`, to pixels.
+    fn overlay_px(&self, d: &mut DrawList, from: usize, n: u32) { let (a, b) = (self.origin(n), self.px_origin(n)); d.place(from, a.map(|x| x as f32), self.scale, b.map(|x| x as f32)); }
     pub fn font(&self) -> &Rc<Tex> { &self.d2.font }
 
     // ---- building the tree
@@ -103,7 +116,7 @@ impl Gui {
     #[track_caller] pub fn set_docked(&mut self, id: Id, on: bool) { let i = self.dock_of(id.0).unwrap_or_else(|| panic!("gui: {id:?} has no side, call dock() first")); let r = self.node(id).r; let d = &mut self.docks[i]; if d.on == on { self.relayout = true; return; } if on { d.float = [r[0], r[1], r[2]]; } let f = d.float; d.on = on; if !on { let q = &mut self.node(id).r; q[0] = f[0]; q[1] = f[1]; } self.edge = None; self.raise(id.0); self.mark_dirty(id); self.relayout = true; }
     pub fn is_docked(&self, id: Id) -> bool { self.dock_of(id.0).is_some_and(|i| self.docks[i].on) }
     /// Rectangle x, y, w, h left free by the docked windows, at least 1x1: the place for the 3D view.
-    pub fn free_rect(&mut self) -> [i32; 4] { self.layout_all(); self.free }
+    pub fn free_rect(&mut self) -> [i32; 4] { self.layout_all(); let [x, y, w, h] = self.px_rect(self.free); [x, y, w.min(self.screen[0] - x).max(1), h.min(self.screen[1] - y).max(1)] }
     /// Where the children of a window really are: inside its scroll area if it can be docked.
     fn inner(&self, id: Id) -> Id { if self.dock_of(id.0).is_some() { Id(self.nodes[self.nodes[id.0 as usize].kids[0] as usize].kids[0]) } else { id } }
     /// Bring a window to the front; docked ones stay below floating ones.
@@ -160,8 +173,8 @@ impl Gui {
     pub fn show(&mut self, id: Id, on: bool) { if self.node(id).visible != on { self.node(id).visible = on; self.relayout = true; self.owner_dirty(id.0); } }
     pub fn set_open(&mut self, id: Id, on: bool) { match &mut self.node(id).kind { Kind::Group { open, .. } => *open = on, _ => panic!("gui: {id:?} is not a group") } self.mark_dirty(id); self.relayout = true; }
     pub fn move_to(&mut self, id: Id, x: i32, y: i32) { assert!(self.node(id).parent.is_none(), "gui: only windows can be moved"); if let Some(i) = self.dock_of(id.0) { self.docks[i].float[0] = x; self.docks[i].float[1] = y; if self.docks[i].on { return; } } let n = self.node(id); n.r[0] = x; n.r[1] = y; self.redraw = true; }
-    /// Rectangle x, y, w, h on the screen.
-    pub fn rect(&mut self, id: Id) -> [i32; 4] { self.layout_all(); let o = self.origin(id.0); let r = self.nodes[id.0 as usize].r; [o[0], o[1], r[2], r[3]] }
+    /// Rectangle x, y, w, h on the screen in pixels.
+    pub fn rect(&mut self, id: Id) -> [i32; 4] { self.layout_all(); let (o, s) = (self.px_origin(id.0), self.px_size(id.0)); [o[0], o[1], s[0], s[1]] }
     /// Give a table its data: `cell(row, col, out)` is called only for the visible rows, so call this every frame and a table of any
     /// length costs the same. Rebuilds only if a visible cell changed.
     pub fn fill_table(&mut self, id: Id, nrow: usize, mut cell: impl FnMut(usize, usize, &mut String)) {
@@ -187,7 +200,7 @@ impl Gui {
         if !self.relayout { return; } self.relayout = false; self.redraw = true; self.layout_docks();
         for i in 0..self.roots.len() { let n = self.roots[i]; if self.dock_of(n).is_none() { let w = self.nodes[n as usize].r[2]; self.layout(n, w); } }
         for n in 0..self.nodes.len() { let [_, _, w, h] = self.nodes[n].r; let c = self.nodes[n].cache; if c == Cache::Inherit { self.nodes[n].unit = None; continue; }
-            let mut u = self.nodes[n].unit.take().unwrap_or_else(|| Unit { batch: Batch::new(&self.gl), img: None, dirty: true, stale: true, flash: 0 });
+            let [w, h] = if w > 0 && h > 0 { self.px_size(n as u32) } else { [0, 0] }; let mut u = self.nodes[n].unit.take().unwrap_or_else(|| Unit { batch: Batch::new(&self.gl), img: None, dirty: true, stale: true, flash: 0 });
             if c == Cache::Image && w > 0 && h > 0 { if u.img.as_ref().is_none_or(|t| (t.w, t.h) != (w, h)) { u.img = Some(Target::new(&self.gl, w, h, false)); u.stale = true; } } else { u.img = None; } self.nodes[n].unit = Some(u); }
     }
     /// Docked windows take strips from the screen in order; what remains is `free`.
@@ -217,18 +230,18 @@ impl Gui {
                 let bar = old[3] > max; let mut hc = self.layout(c, room(bar)); if (hc > max) != bar { hc = self.layout(c, room(!bar)); } // the bar takes space only when needed; starting from the last state avoids a needless rebuild
                 let h = if fit { hc.min(max) } else { max }; self.set_pos(c, 0, old[1].clamp((h - hc).min(0), 0)); if self.nodes[c as usize].r != old { self.mark_dirty(Id(n)); } h }
             Kind::Tabs { sel, .. } => { let c = kids[*sel]; let hc = self.layout(c, w); self.set_pos(c, 0, ROW + PAD); ROW + PAD + hc }
-            Kind::Item(i) if i.is(SEP) => 5, Kind::Item(_) | Kind::Choice { .. } => ROW, Kind::List { rows, .. } => *rows as i32 * LINE + 2, Kind::Table { rows, .. } => (*rows as i32 + 1) * LINE + 2, Kind::Canvas { h, .. } => *h, Kind::Picture(t) => t.h };
+            Kind::Item(i) if i.is(SEP) => 5, Kind::Item(_) | Kind::Choice { .. } => ROW, Kind::List { rows, .. } => *rows as i32 * LINE + 2, Kind::Table { rows, .. } => (*rows as i32 + 1) * LINE + 2, Kind::Canvas { h, .. } => *h, Kind::Picture(t) => (t.h as f32 / self.scale).ceil() as i32 };
         self.nodes[k].kids = kids; h
     }
     fn origin(&self, mut n: u32) -> [i32; 2] { let mut o = [0; 2]; loop { let a = &self.nodes[n as usize]; o[0] += a.r[0]; o[1] += a.r[1]; match a.parent { Some(p) => n = p, None => return o } } }
     fn open(&self, n: u32) -> bool { !matches!(self.nodes[n as usize].kind, Kind::Group { open: false, .. }) }
 
     // ---- drawing
-    /// Primitives of node `n` and its `Inherit` descendants, at x, y relative to the unit.
-    fn emit(&self, n: u32, x: i32, y: i32, d: &mut DrawList) {
-        let a = &self.nodes[n as usize]; let t = &self.theme; let [_, _, w, h] = a.r; let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32); let ed = self.edit.as_ref().filter(|e| e.n == n); let tx = |i: i32| (x + i) as f32; let chars = |px: i32| (px / C).max(0) as usize;
+    /// Primitives of node `n` and its `Inherit` descendants, in pixels, at pixel `o` relative to the unit.
+    fn emit(&self, n: u32, o: [i32; 2], d: &mut DrawList) {
+        let (x, y, from) = (0, 0, d.prims.len()); let a = &self.nodes[n as usize]; let t = &self.theme; let [_, _, w, h] = a.r; let (fx, fy, fw, fh) = (x as f32, y as f32, w as f32, h as f32); let ed = self.edit.as_ref().filter(|e| e.n == n); let tx = |i: i32| (x + i) as f32; let chars = |px: i32| (px / C).max(0) as usize;
         match &a.kind {
-            Kind::Group { title, open, .. } => { if !title.is_empty() || a.cache != Cache::Inherit { d.rect(fx, fy, fw, fh, t.bg); } if !title.is_empty() { d.rect(fx, fy, fw, ROW as f32, t.title); d.text(tx(4), fy + 1., CH, t.text, if *open { "-" } else { "+" }); let dock = self.dock_of(n); d.text_max(tx(4 + 2 * C), fy + 1., CH, t.text, title, chars(w - if dock.is_some() { 6 } else { 4 } * C)); if a.parent.is_some() && *open { d.frame(fx, fy, fw, fh, 1., t.title); }
+            Kind::Group { title, open, .. } => { if !title.is_empty() || a.cache != Cache::Inherit { let e = self.is_docked(Id(n)) as i32 as f32; d.rect(fx, fy, fw + e, fh + e, t.bg); } if !title.is_empty() { d.rect(fx, fy, fw, ROW as f32, t.title); d.text(tx(4), fy + 1., CH, t.text, if *open { "-" } else { "+" }); let dock = self.dock_of(n); d.text_max(tx(4 + 2 * C), fy + 1., CH, t.text, title, chars(w - if dock.is_some() { 6 } else { 4 } * C)); if a.parent.is_some() && *open { d.frame(fx, fy, fw, fh, 1., t.title); }
                 if let Some(q) = dock.map(|i| &self.docks[i]) { if q.on { d.frame(fx, fy, fw, fh, 1., t.title); } if w > 6 * C { let (bx, by) = (tx(w - 15), fy + 4.); d.frame(bx, by, 10., 10., 1., t.text); if !q.on { let [u, v, p, r] = match q.side { Side::Left => [0., 0., 4., 10.], Side::Right => [6., 0., 4., 10.], Side::Top => [0., 0., 10., 4.], Side::Bottom => [0., 6., 10., 4.] }; d.rect(bx + u, by + v, p, r, t.text); } } } } } // button: float, or go back to the side shown
             Kind::Scroll { fit, .. } => { let c = &self.nodes[a.kids[0] as usize].r; if !fit { d.rect(fx, fy, fw, fh, t.field); } if c[3] > h { let (bh, by) = thumb(h, c[3], -c[1], h); d.rect(tx(w - BAR), fy + by as f32, BAR as f32, bh as f32, t.line); } }
             Kind::Item(i) => { let dy = fy + 1.; let nl = i.label.chars().count() as i32; let tc = if i.color != 0 { i.color } else { t.text };
@@ -250,51 +263,53 @@ impl Gui {
                     for r in 0..*rows { let yy = fy + ((r as i32 + 1) * LINE) as f32; let e = ed.filter(|e| e.cell == Some((top + r, c))); if let Some(e) = e { d.rect(tx(cx - 1), yy, (m as i32 * C) as f32, LINE as f32, if e.bad { t.error } else { t.bg }); } d.text_max(tx(cx), yy, CH, t.text, e.map_or(cells[r * nc + c].as_str(), |e| e.visible(k.chars)), m); }
                     cx += (k.chars as i32 + 1) * C; if c + 1 < nc && cx < w { d.rect(tx(cx - 5), fy, 1., fh, t.line); } }
                 if nr > rows { let (bh, by) = thumb(*rows as i32, *nr as i32, *top as i32, h - LINE); d.rect(tx(w - BAR), fy + (LINE + by) as f32, BAR as f32, bh as f32, t.line); } }
-            Kind::Canvas { list, .. } => { d.rect(fx, fy, fw, fh, t.field); assert!((x, y) == (0, 0), "canvas is always its own unit"); d.prims.extend_from_slice(&list.prims); }
+            Kind::Canvas { list, .. } => { d.rect(fx, fy, fw, fh, t.field); assert!(o == [0, 0], "canvas is always its own unit"); d.prims.extend_from_slice(&list.prims); }
             Kind::Picture(_) => {}
         }
-        if self.open(n) { for &c in &a.kids { let b = &self.nodes[c as usize]; if b.visible && b.cache == Cache::Inherit { self.emit(c, x + b.r[0], y + b.r[1], d); } } }
+        d.place(from, [0.; 2], self.scale, o.map(|x| x as f32));
+        if self.open(n) { for &c in &a.kids { let b = &self.nodes[c as usize]; if b.visible && b.cache == Cache::Inherit { self.emit(c, [o[0] + self.px(b.r[0]), o[1] + self.px(b.r[1])], d); } } }
     }
     /// Bring unit buffers and images up to date, innermost first.
     fn refresh(&mut self, n: u32) {
         let k = n as usize; if !self.nodes[k].visible { return; } if self.open(n) { for i in 0..self.nodes[k].kids.len() { let c = self.nodes[k].kids[i]; self.refresh(c); } }
         let live = self.nodes[k].cache == Cache::Live; let Some(u) = &self.nodes[k].unit else { return };
-        if u.dirty || live { let mut d = std::mem::take(&mut self.scratch); d.clear(); self.emit(n, 0, 0, &mut d); let u = self.nodes[k].unit.as_mut().unwrap(); u.batch.set(&d); u.dirty = false; u.flash = 12; self.scratch = d; self.stats.rebuilt += 1; }
+        if u.dirty || live { let mut d = std::mem::take(&mut self.scratch); d.clear(); self.emit(n, [0; 2], &mut d); let u = self.nodes[k].unit.as_mut().unwrap(); u.batch.set(&d); u.dirty = false; u.flash = 12; self.scratch = d; self.stats.rebuilt += 1; }
         let u = self.nodes[k].unit.as_mut().unwrap(); if !u.stale { return; } u.stale = false; let Some(img) = &u.img else { return }; let old = self.gl.current_fbo(); let (w, h) = (img.w as f32, img.h as f32); img.bind(); self.gl.clear(0xFF000000); // opaque: alpha stays 1, so the copy needs no blending
         self.compose(n, [0; 2], [0., 0., w, h], Pass::IntoImage, true); self.gl.bind_fbo(old.0, old.1, old.2); self.stats.images += 1;
     }
-    /// Draw unit `n` and the units below it at `o`.
+    /// Draw unit `n` and the units below it at pixel `o`.
     fn compose(&mut self, n: u32, o: [i32; 2], mut clip: [f32; 4], pass: Pass, is_image_root: bool) {
         let a = &self.nodes[n as usize]; if !a.visible { return; } let f = [o[0] as f32, o[1] as f32]; let mut next = pass;
-        if a.unit.is_some() || matches!(a.kind, Kind::Scroll { .. }) { let r = [f[0], f[1], f[0] + a.r[2] as f32, f[1] + a.r[3] as f32]; clip = [clip[0].max(r[0]), clip[1].max(r[1]), clip[2].min(r[2]), clip[3].min(r[3])]; if clip[0] >= clip[2] || clip[1] >= clip[3] { return; } }
+        if a.unit.is_some() || matches!(a.kind, Kind::Scroll { .. }) { let wh = self.px_size(n); let r = [f[0], f[1], f[0] + wh[0] as f32, f[1] + wh[1] as f32]; clip = [clip[0].max(r[0]), clip[1].max(r[1]), clip[2].min(r[2]), clip[3].min(r[3])]; if clip[0] >= clip[2] || clip[1] >= clip[3] { return; } }
         if let Some(u) = &a.unit { let live = a.cache == Cache::Live;
             if pass == Pass::IntoImage && live { return; }
             if pass != Pass::LiveOnly || live { self.stats.draws += 1; next = if pass == Pass::LiveOnly { Pass::Screen } else { pass };
                 match (&u.img, &a.kind) { (Some(t), _) if !is_image_root => { self.d2.image(&t.color, f, clip, true); if pass == Pass::IntoImage { return; } next = Pass::LiveOnly; } (_, Kind::Picture(t)) => self.d2.image(&t.color, f, clip, true), _ => { self.stats.prims += u.batch.len() as u32; self.d2.draw(&u.batch, f, clip) } } } }
-        if self.open(n) { for i in 0..self.nodes[n as usize].kids.len() { let c = self.nodes[n as usize].kids[i]; let r = self.nodes[c as usize].r; self.compose(c, [o[0] + r[0], o[1] + r[1]], clip, next, false); } }
+        if self.open(n) { for i in 0..self.nodes[n as usize].kids.len() { let c = self.nodes[n as usize].kids[i]; let r = self.nodes[c as usize].r; self.compose(c, [o[0] + self.px(r[0]), o[1] + self.px(r[1])], clip, next, false); } }
     }
-    fn screen(&mut self, w: i32, h: i32) { if self.size != [w, h] { self.size = [w, h]; self.redraw = true; self.relayout |= !self.docks.is_empty(); } }
+    fn fit_screen(&mut self) { self.size = self.screen.map(|x| (x as f32 / self.scale).ceil() as i32); }
+    fn resize(&mut self, w: i32, h: i32) { if self.screen != [w, h] { self.screen = [w, h]; self.fit_screen(); self.redraw = true; self.relayout |= !self.docks.is_empty(); } }
     /// Update what changed and draw everything into the bound target.
     pub fn draw(&mut self) {
-        let (_, w, h) = self.gl.current_fbo(); self.screen(w, h); self.layout_all(); self.stats = Stats::default(); self.redraw = false;
+        let (_, w, h) = self.gl.current_fbo(); self.resize(w, h); self.layout_all(); self.stats = Stats::default(); self.redraw = false;
         for i in 0..self.roots.len() { let n = self.roots[i]; self.refresh(n); }
-        for i in 0..self.roots.len() { let n = self.roots[i]; let r = self.nodes[n as usize].r; self.compose(n, [r[0], r[1]], NO_CLIP, Pass::Screen, false); }
+        for i in 0..self.roots.len() { let n = self.roots[i]; let r = self.nodes[n as usize].r; self.compose(n, [self.px(r[0]), self.px(r[1])], NO_CLIP, Pass::Screen, false); }
         let mut d = std::mem::take(&mut self.over); d.clear(); self.overlay(&mut d); if self.debug { self.debug_overlay(&mut d); } if !d.prims.is_empty() { self.d2.once(&d); } self.over = d;
     }
     /// Hover, text cursor and open drop-down: cheap things that change often, kept out of all caches.
     fn overlay(&self, d: &mut DrawList) {
-        let t = &self.theme; if let Some(i) = self.edge { let [x, y, w, h] = self.edge_rect(i).map(|x| x as f32); d.rect(x + 1., y + 1., w - 2., h - 2., t.hover); }
-        if let (Some(n), Grab::None | Grab::Press(_)) = (self.hover, self.grab) { if self.shown(n) { let o = self.origin(n); let r = self.nodes[n as usize].r; d.frame(o[0] as f32, o[1] as f32, r[2] as f32, r[3] as f32, 1., t.hover); } }
-        if let Some(e) = &self.edit { let [x, y, m] = self.edit_x(e); let see = |i: usize| i.clamp(e.off, e.off + m as usize) - e.off; let (a, b) = (see(e.cur.min(e.anchor)), see(e.cur.max(e.anchor))); if b > a { d.rect((x + a as i32 * C) as f32, y as f32, ((b - a) as i32 * C) as f32, LINE as f32, 0x604C7FB8); } d.rect((x + see(e.cur) as i32 * C) as f32 - 1., y as f32, 2., LINE as f32, t.hover); }
-        if let (Some(n), Grab::None, None, None) = (self.tip.filter(|&n| self.shown(n)), self.grab, self.popup, &self.edit) { let a = &self.nodes[n as usize]; let o = self.origin(n); let m = a.tip.lines().map(|l| l.chars().count()).max().unwrap_or(0) as i32; let (w, h) = (m * C + 8, a.tip.lines().count() as i32 * LINE + 4); // below the node, or above it at the bottom of the screen
-            let y = if o[1] + a.r[3] + 2 + h <= self.size[1] { o[1] + a.r[3] + 2 } else { (o[1] - h - 2).max(0) }; let x = (o[0] + 8).min(self.size[0] - w).max(0); d.rect((x - 1) as f32, (y - 1) as f32, (w + 2) as f32, (h + 2) as f32, t.line); d.rect(x as f32, y as f32, w as f32, h as f32, t.field); for (i, l) in a.tip.lines().enumerate() { d.text((x + 4) as f32, (y + 2 + i as i32 * LINE) as f32, CH, t.text, l); } }
-        if let Some((n, hov)) = self.popup { let Kind::Choice { items, sel, .. } = &self.nodes[n as usize].kind else { unreachable!() }; let [x, y, w, h] = self.popup_rect(n); d.rect((x - 1) as f32, (y - 1) as f32, (w + 2) as f32, (h + 2) as f32, t.hover); d.rect(x as f32, y as f32, w as f32, h as f32, t.item);
-            for (i, s) in items.iter().enumerate() { let yy = (y + i as i32 * ROW) as f32; if Some(i) == hov { d.rect(x as f32, yy, w as f32, ROW as f32, t.on); } d.text_max((x + 3) as f32, yy + 1., CH, if i == *sel { t.hover } else { t.text }, s, ((w - 3) / C) as usize); } }
+        let t = &self.theme; if let Some(i) = self.edge { let [x, y, w, h] = self.edge_rect(i).map(|x| x as f32); d.rect(x + 1., y + 1., w - 2., h - 2., t.hover); self.overlay_px(d, 0, self.docks[i].n); }
+        if let (Some(n), Grab::None | Grab::Press(_)) = (self.hover, self.grab) { if self.shown(n) { let o = self.origin(n); let r = self.nodes[n as usize].r; let k = d.prims.len(); d.frame(o[0] as f32, o[1] as f32, r[2] as f32, r[3] as f32, 1., t.hover); self.overlay_px(d, k, n); } }
+        if let Some(e) = &self.edit { let k = d.prims.len(); let [x, y, m] = self.edit_x(e); let see = |i: usize| i.clamp(e.off, e.off + m as usize) - e.off; let (a, b) = (see(e.cur.min(e.anchor)), see(e.cur.max(e.anchor))); if b > a { d.rect((x + a as i32 * C) as f32, y as f32, ((b - a) as i32 * C) as f32, LINE as f32, 0x604C7FB8); } d.rect((x + see(e.cur) as i32 * C) as f32 - 1., y as f32, 2., LINE as f32, t.hover); self.overlay_px(d, k, e.n); }
+        if let (Some(n), Grab::None, None, None) = (self.tip.filter(|&n| self.shown(n)), self.grab, self.popup, &self.edit) { let k = d.prims.len(); let a = &self.nodes[n as usize]; let o = self.origin(n); let m = a.tip.lines().map(|l| l.chars().count()).max().unwrap_or(0) as i32; let (w, h) = (m * C + 8, a.tip.lines().count() as i32 * LINE + 4); // below the node, or above it at the bottom of the screen
+            let y = if o[1] + a.r[3] + 2 + h <= self.size[1] { o[1] + a.r[3] + 2 } else { (o[1] - h - 2).max(0) }; let x = (o[0] + 8).min(self.size[0] - w).max(0); d.rect((x - 1) as f32, (y - 1) as f32, (w + 2) as f32, (h + 2) as f32, t.line); d.rect(x as f32, y as f32, w as f32, h as f32, t.field); for (i, l) in a.tip.lines().enumerate() { d.text((x + 4) as f32, (y + 2 + i as i32 * LINE) as f32, CH, t.text, l); } self.overlay_px(d, k, n); }
+        if let Some((n, hov)) = self.popup { let Kind::Choice { items, sel, .. } = &self.nodes[n as usize].kind else { unreachable!() }; let k = d.prims.len(); let [x, y, w, h] = self.popup_rect(n); d.rect((x - 1) as f32, (y - 1) as f32, (w + 2) as f32, (h + 2) as f32, t.hover); d.rect(x as f32, y as f32, w as f32, h as f32, t.item);
+            for (i, s) in items.iter().enumerate() { let yy = (y + i as i32 * ROW) as f32; if Some(i) == hov { d.rect(x as f32, yy, w as f32, ROW as f32, t.on); } d.text_max((x + 3) as f32, yy + 1., CH, if i == *sel { t.hover } else { t.text }, s, ((w - 3) / C) as usize); } self.overlay_px(d, k, n); }
     }
     fn debug_overlay(&mut self, d: &mut DrawList) {
-        for n in 0..self.nodes.len() { let o = self.origin(n as u32); let shown = self.shown(n as u32); let a = &mut self.nodes[n]; let c = match a.cache { Cache::Inherit => continue, Cache::Geom => 0xFF40E060, Cache::Image => 0xFF50A0FF, Cache::Live => 0xFFFF5040 }; let Some(u) = &mut a.unit else { continue }; if !shown { continue; }
-            d.frame(o[0] as f32, o[1] as f32, a.r[2] as f32, a.r[3] as f32, 2., if u.flash > 0 { 0xFFFFE040 } else { c }); u.flash = u.flash.saturating_sub(1); }
-        let mut s = String::new(); let q = self.stats; write!(s, "rebuilt {} images {} draws {} prims {}", q.rebuilt, q.images, q.draws, q.prims).unwrap(); let y = self.size[1] as f32 - 18.; d.rect(0., y, s.len() as f32 * CH + 8., 18., 0xC0000000); d.text(4., y + 1., CH, 0xFFFFFFFF, &s);
+        for n in 0..self.nodes.len() { let (o, s) = (self.px_origin(n as u32), self.px_size(n as u32)); let shown = self.shown(n as u32); let a = &mut self.nodes[n]; let c = match a.cache { Cache::Inherit => continue, Cache::Geom => 0xFF40E060, Cache::Image => 0xFF50A0FF, Cache::Live => 0xFFFF5040 }; let Some(u) = &mut a.unit else { continue }; if !shown { continue; }
+            d.frame(o[0] as f32, o[1] as f32, s[0] as f32, s[1] as f32, 2., if u.flash > 0 { 0xFFFFE040 } else { c }); u.flash = u.flash.saturating_sub(1); }
+        let k = d.prims.len(); let mut s = String::new(); let q = self.stats; write!(s, "rebuilt {} images {} draws {} prims {}", q.rebuilt, q.images, q.draws, q.prims).unwrap(); let y = self.size[1] as f32 - 18.; d.rect(0., y, s.len() as f32 * CH + 8., 18., 0xC0000000); d.text(4., y + 1., CH, 0xFFFFFFFF, &s); d.place(k, [0.; 2], self.scale, [0.; 2]);
     }
     fn shown(&self, mut n: u32) -> bool { if !self.nodes[n as usize].visible { return false; } while let Some(p) = self.nodes[n as usize].parent { if !self.open(p) || !self.nodes[p as usize].visible { return false; } n = p; } true }
 
@@ -308,7 +323,7 @@ impl Gui {
         (0..self.docks.len()).find(|&i| { let d = &self.docks[i]; let r = self.edge_rect(i); d.on && self.open(d.n) && self.nodes[d.n as usize].visible && (r[0]..r[0] + r[2]).contains(&x) && (r[1]..r[1] + r[3]).contains(&y) }) }
     fn drag_edge(&mut self, i: usize, x: f32, y: f32) { let d = &self.docks[i]; let [a, b, w, h] = self.nodes[d.n as usize].r; let (x, y) = (x as i32, y as i32); let (s, max) = match d.side { Side::Left => (x - a, w + self.free[2]), Side::Right => (a + w - x, w + self.free[2]), Side::Top => (y - b, h + self.free[3]), Side::Bottom => (b + h - y, h + self.free[3]) }; let s = s.min(max - 2 * ROW).max(DOCK_MIN); if s != d.size { self.docks[i].size = s; self.relayout = true; } }
     /// Is this pixel over the GUI?
-    pub fn covers(&self, x: f32, y: f32) -> bool { self.popup.is_some() || self.at(x, y).is_some() || self.edge_at(x, y).is_some() }
+    pub fn covers(&self, x: f32, y: f32) -> bool { let (x, y) = (x / self.scale, y / self.scale); self.popup.is_some() || self.at(x, y).is_some() || self.edge_at(x, y).is_some() }
     fn popup_rect(&self, n: u32) -> [i32; 4] { let Kind::Choice { items, label, .. } = &self.nodes[n as usize].kind else { unreachable!() }; let o = self.origin(n); let r = self.nodes[n as usize].r; let nl = label.chars().count() as i32; let f0 = if nl > 0 { (nl + 1) * C + 2 } else { 0 }; let h = items.len() as i32 * ROW; let below = o[1] + ROW; [o[0] + f0, if below + h > self.size[1] && o[1] >= h { o[1] - h } else { below }, r[2] - f0, h] }
     /// Screen x of the first character of the edited text, y, and the number of characters that fit.
     fn edit_x(&self, e: &Edit) -> [i32; 3] { let o = self.origin(e.n); let r = self.nodes[e.n as usize].r; match (&self.nodes[e.n as usize].kind, e.cell) {
@@ -334,10 +349,10 @@ impl Gui {
 
     /// Offer an event to the GUI. Returns true if it was used; then the application should ignore it.
     pub fn handle(&mut self, e: &Event) -> bool {
-        self.layout_all();
+        self.layout_all(); let k = self.scale; // from here on in layout units
         match e {
-            Event::Resize(w, h) => { self.screen(*w, *h); self.redraw = true; false }
-            Event::MouseMove { x, y, .. } => { let (x, y) = (*x, *y); self.mouse = [x, y];
+            Event::Resize(w, h) => { self.resize(*w, *h); self.redraw = true; false }
+            Event::MouseMove { x, y, .. } => { let (x, y) = (*x / k, *y / k); self.mouse = [x, y];
                 if let Some((n, h)) = self.popup { let [px, py, w, hh] = self.popup_rect(n); let inside = x as i32 >= px && (x as i32) < px + w && y as i32 >= py && (y as i32) < py + hh; let q = inside.then(|| ((y as i32 - py) / ROW) as usize); if q != h { self.popup = Some((n, q)); self.redraw = true; } return true; }
                 match self.grab { Grab::Move(n, dx, dy) => { let r = &mut self.nodes[n as usize].r; r[0] = (x - dx) as i32; r[1] = (y - dy) as i32; self.redraw = true; }
                     Grab::Edge(i) => self.drag_edge(i, x, y),
@@ -346,9 +361,9 @@ impl Gui {
                     Grab::Bar(n) => self.drag_bar(n, y), Grab::Select => { if let Some(mut e) = self.edit.take() { e.cur = self.char_at(&e, x); self.edit = Some(e); self.touch(); } }
                     _ => { let edge = self.edge_at(x, y); let h = self.at(x, y).filter(|&n| edge.is_none() && self.interactive(n)); let mut tip = self.at(x, y); while let Some(k) = tip { if !self.nodes[k as usize].tip.is_empty() { break; } tip = self.nodes[k as usize].parent; } if edge.is_some() { tip = None; }
                         if (h, edge, tip) != (self.hover, self.edge, self.tip) { self.hover = h; self.edge = edge; self.tip = tip; self.redraw = true; } return self.grab != Grab::None || edge.is_some() || self.at(x, y).is_some(); } } true }
-            Event::MouseDown { button, x, y, clicks } => self.press(*button, *x, *y, *clicks),
-            Event::MouseUp { button, x, y } => { let g = self.grab; if *button != sys::LEFT || g == Grab::None { return false; } self.grab = Grab::None; self.redraw = true; if let Grab::Press(n) = g { if self.at(*x, *y) == Some(n) { self.events.push(Ev::Click(Id(n))); } } true }
-            Event::Wheel { dy, x, y } => { let mut n = self.at(*x, *y); let any = n.is_some(); while let Some(k) = n { if matches!(self.nodes[k as usize].kind, Kind::List { .. } | Kind::Table { .. } | Kind::Scroll { .. }) { self.cancel(); self.scroll_by(k, -(*dy as i32) * 2); break; } n = self.nodes[k as usize].parent; } any }
+            Event::MouseDown { button, x, y, clicks } => self.press(*button, *x / k, *y / k, *clicks),
+            Event::MouseUp { button, x, y } => { let g = self.grab; if *button != sys::LEFT || g == Grab::None { return false; } self.grab = Grab::None; self.redraw = true; if let Grab::Press(n) = g { if self.at(*x / k, *y / k) == Some(n) { self.events.push(Ev::Click(Id(n))); } } true }
+            Event::Wheel { dy, x, y } => { let mut n = self.at(*x / k, *y / k); let any = n.is_some(); while let Some(k) = n { if matches!(self.nodes[k as usize].kind, Kind::List { .. } | Kind::Table { .. } | Kind::Scroll { .. }) { self.cancel(); self.scroll_by(k, -(*dy as i32) * 2); break; } n = self.nodes[k as usize].parent; } any }
             Event::KeyDown { key, mods, .. } => { self.mods = *mods; self.key(*key, *mods) }
             Event::KeyUp { mods, .. } => { self.mods = *mods; false }
             Event::Text(s) => { let Some(e) = &mut self.edit else { return false }; e.insert(s); self.touch(); true }

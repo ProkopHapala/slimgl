@@ -6,7 +6,7 @@ use std::rc::Rc;
 fn main() {
     let (w, h) = (640, 480); let mut win = Window::offscreen(w, h, 1); println!("GL {}.{} {}  compute: {}", win.gl.version.0, win.gl.version.1, win.gl.renderer, win.gl.has_compute());
     std::fs::create_dir_all("debug/checks").unwrap();
-    cache(&mut win); input(&mut win); scroll_and_live(&mut win); dock(&mut win); widgets(&mut win); views(); depth(&mut win); offcentre(&mut win); inside(&mut win); smooth(&mut win); labels(&mut win); compute(&win); win.gl.check("end of checks"); println!("all checks passed");
+    cache(&mut win); input(&mut win); scroll_and_live(&mut win); dock(&mut win); widgets(&mut win); scaled(&mut win); views(); depth(&mut win); offcentre(&mut win); inside(&mut win); smooth(&mut win); labels(&mut win); compute(&win); win.gl.check("end of checks"); println!("all checks passed");
 }
 fn save(win: &Window, n: &str) { let t = win.target(); gpu::write_png(&format!("debug/checks/{n}.png"), t.w, t.h, &t.pixels()); }
 fn frame(win: &mut Window, gui: &mut Gui) -> Vec<[u8; 4]> { win.target().bind(); win.gl.clear(0xFF101418); gui.draw(); win.gl.check("gui"); win.target().pixels() }
@@ -97,6 +97,15 @@ fn widgets(win: &mut Window) {
     let m = mid(&mut g, s); click(&mut g, m[0], m[1], 2); g.events(); g.handle(&Event::Text("0.25".into())); press(&mut g, key::TAB); g.handle(&Event::Text("x.xyz".into())); press(&mut g, key::TAB); assert_eq!(g.events(), [Ev::Value(s, 0.25), Ev::Text(t, "x.xyz".into())]);
     for i in 0..12 { g.handle(&Event::Text(format!("{}", 100 + i))); press(&mut g, key::TAB); let a = g.rect(v[(i + 1).min(11)]); let top = g.rect(p)[1] + g.rect(p)[3] - 63; assert!(i == 11 || (a[1] >= top && a[1] + 18 <= top + 60), "field {i} not scrolled into view: {a:?}, area starts at {top}"); } let e = g.events(); assert_eq!(e.len(), 12); assert_eq!(e[11], Ev::Value(v[11], 111.));
     g.handle(&Event::Text("oops".into())); press(&mut g, key::TAB); assert_eq!((g.value(s), g.events()), (0.25, vec![]), "Tab went around to the first field; bad text must stay there"); press(&mut g, key::ESCAPE); let m = mid(&mut g, s); click(&mut g, m[0], m[1], 2); g.handle(&Event::KeyDown { key: key::TAB, mods: 1, repeat: false }); g.handle(&Event::Text("7".into())); press(&mut g, key::RETURN); let e = g.events(); assert_eq!(e.last(), Some(&Ev::Value(v[11], 7.)), "shift+Tab from the first field goes to the last one");
+}
+
+/// UI scale: cached images and geometry still give the same pixels, clicks hit what is drawn, docked windows fill the screen.
+fn scaled(win: &mut Window) {
+    let gl = win.gl.clone(); for s in [1.25, 1.5, 2., 0.75] { let mut refr = vec![]; for (c, n) in [(Cache::Geom, Cache::Inherit), (Cache::Image, Cache::Inherit), (Cache::Geom, Cache::Image), (Cache::Image, Cache::Image), (Cache::Image, Cache::Geom), (Cache::Live, Cache::Inherit)] {
+            let (mut g, w, sl, _) = build(&gl, c, n); let sc = g.scroll(w, 50); for i in 0..9 { g.slider(sc, "s", i as f64, 0., 9.); } g.move_to(w, 13, 7); frame(win, &mut g); g.set_scale(s); let r = g.rect(sl); let y = g.rect(sc)[1] as f32 + 5.; g.handle(&Event::Wheel { dy: -1., x: 60. * s, y }); let px = frame(win, &mut g); if refr.is_empty() { save(win, &format!("scale_{s}")); refr = px.clone(); } let bad = diff(&px, &refr); assert_eq!(bad, 0, "scale {s}, {c:?}/{n:?}"); assert!(matches!(g.events()[..], [Ev::Paint(_)])); frame(win, &mut g); if c != Cache::Live { assert_eq!((g.stats.rebuilt, g.needs_redraw()), (0, false)); }
+            click(&mut g, r[0] as f32 + r[2] as f32 * 0.25, r[1] as f32 + r[3] as f32 * 0.5, 1); assert!(matches!(g.events()[..], [Ev::Value(i, v)] if i == sl && (v - 0.25).abs() < 0.01), "scale {s}: click at a quarter of the slider gave {}", g.value(sl)); }
+        let mut g = Gui::new(&gl); let l = g.window("l", 0, 0, 100); g.dock(l, Side::Left, 101); let r = g.window("r", 0, 0, 100); g.dock(r, Side::Right, 77); g.set_scale(s); let (f, a, b) = (g.free_rect(), g.rect(l), g.rect(r)); assert!(a[0] == 0 && f[0] == a[2] && f[0] + f[2] == b[0] && b[0] + b[2] >= 640 && f[3] == 480 && a[3] >= 480, "scale {s}: gaps between {a:?} {f:?} {b:?}"); }
+    println!("scale 1.25, 1.5, 2, 0.75: identical pixels in 6 cache settings, clicks agree");
 }
 
 /// Fixed views: the named axes must lie to the right and up on the screen.

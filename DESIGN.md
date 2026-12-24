@@ -158,7 +158,7 @@ Behaviour:
 - `node.mark_dirty()` walks up to the nearest `Geom`/`Image` ancestor and rebuilds only that one. Enclosing `Image` ancestors are then recomposed using copies of their unchanged children.
 - **Moving a node never makes it dirty.** Every node that is not `Inherit` owns one small primitive buffer (a "unit"), drawn with an offset and a clip rectangle as uniforms. Scrolling works the same way.
 - Resizing makes a unit dirty, and so does anything moving inside it. A new layout compares old and new rectangles, so other units are not touched. A canvas whose size changed asks for new content with `Ev::Paint`.
-- Changing the UI scale makes everything dirty. Images are drawn 1:1 at whole-pixel positions, so text stays sharp.
+- Changing the UI scale makes everything dirty. Layout stays in units of `scale` pixels; only primitives, node positions and the mouse are converted. Positions are rounded to whole pixels at every node, not per cached unit: otherwise a scale like 1.25 gave different pixels for different cache settings. Images are drawn 1:1 at whole-pixel positions, so text stays sharp.
 - A `Live` child of an `Image` parent is drawn on top, not into the image.
 - `Image` inside `Image` works to any depth: every image node has its own texture, and inner ones are updated first.
 - `Geom` and `Image` give **identical pixels**; `tests/checks.rs` compares them exactly. This needs `gl_FragCoord` in the shader: interpolated coordinates round differently at different screen positions and gave differences of 1/255.
@@ -310,7 +310,7 @@ Done and checked by `tests/checks.rs` on Intel and NVIDIA, on GL 4.6 and with th
 
 What comes next is in [ToDo.md](ToDo.md).
 
-Known gaps: triangle meshes and flat stick ends have hard edges; cached GUI images are always opaque; no high-DPI scaling (`CH`, `ROW` are constants); one window per program tested; Windows, macOS and WASM not tried; several translucent meshes are not sorted; the keyboard reaches only text and number fields (Tab), not buttons or lists.
+Known gaps: triangle meshes and flat stick ends have hard edges; cached GUI images are always opaque; the UI scale is not read from the system; one window per program tested; Windows, macOS and WASM not tried; several translucent meshes are not sorted; the keyboard reaches only text and number fields (Tab), not buttons or lists.
 
 **Budget:** full GUI + 3D app below 1.5 MB before domain code (now 0.65), clean build below 15 s (now 4.3 s with all examples).
 

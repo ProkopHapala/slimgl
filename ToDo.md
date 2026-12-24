@@ -34,7 +34,7 @@ Covered by `tests/checks.rs` or the examples; awaiting the user's judgement by h
 - [ ] **Tooltips** and a **progress bar** (implemented: `tip`, shown at once without delay; `progress`) (`boc_app`, `sc_editor`)
 - [ ] **Tab bar** (implemented: `tabs`) (`boc_app/src/widgets/tab_bar.rs`)
 - [ ] **Smooth outlines** of spheres and sticks (implemented: `GraphView::smooth`; cheaper than multisampling on both GPUs, DESIGN.md 5.2)
-- [ ] **UI scale** for high-DPI screens: `CH`, `ROW` etc. become values instead of constants
+- [ ] **UI scale** for high-DPI screens (implemented: `Gui::set_scale`, chosen by the program; try Ctrl and + or - in `examples/gui.rs`). Does not touch 3D labels and line widths
 - [ ] (implemented) Text box: scroll text longer than the box (now cut); Tab moves to the next field
 - [ ] (implemented: `Camera::view`; keys 1, 2, 3 in the examples) Bring the camera's fixed views (top, side, front) from `sc_app/src/camera.rs`
 

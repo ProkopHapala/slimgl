@@ -36,7 +36,7 @@ Status: **done** = slimgl has its own version, written with this as the model. *
 | `sc_render/src/mesh.rs` | lit, optionally translucent triangles | done: `Mesh`, without index buffer |
 | `SurfMol/crates/libs/molrender/src/surface_renderer.rs` | textured plane for the surface potential | open |
 | `rusty_space_rocks/crates/sc_types/src/render_types.rs` | plain records for the GPU, without a GPU dependency | idea used: plain slices |
-| `sc_app/src/camera.rs` | camera: fit, fixed views, `screen_ray`, `world_to_screen`, tests | partly: `Camera`, fixed views missing |
+| `sc_app/src/camera.rs` | camera: fit, fixed views, `screen_ray`, `world_to_screen`, tests | done: `Camera`, `Camera::view` |
 | `SurfMol/crates/libs/molgui/src/gui/trackball.rs` | quaternion trackball | done: `Camera` |
 | `sc_app/src/shell.rs`, `input.rs` | frame loop and input state | done: `Window` |
 | `rusty_space_rocks/crates/sc_visual/src/gizmos.rs`, `molgui/src/gui/gizmos.rs` | axes, crosshair, ring; duplicates of each other | partly: axes, box, grid |

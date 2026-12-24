@@ -1,4 +1,4 @@
-//! All widgets, a 100,000-row table, a plot kept as an image, and the cache flag. F12 shows what is cached and what gets rebuilt.
+//! All widgets, a 100,000-row table, a plot kept as an image, and the cache flag. F12 shows what is cached and what gets rebuilt. Ctrl and + or - changes the size of the GUI.
 //! cargo run --release --example gui [-- --shot out.png]
 use slimgl::{gui::*, sys::key, *};
 use std::fmt::Write;
@@ -21,7 +21,7 @@ fn main() {
     let sw = gui.window("Status (Cache::Live)", 340, 330, 460); let stat = gui.label(sw, ""); let log = gui.label(sw, "log:"); gui.cache(stat, Cache::Live);
     let mut dirty = true; let f = |g: &Gui, x: f64| (1..=g.value(nmode) as usize).map(|k| (x * g.value(freq) * k as f64).sin() / k as f64).sum::<f64>() * (-x * g.value(damp)).exp();
     while win.pump(!gui.needs_redraw() && !dirty) {
-        for e in std::mem::take(&mut win.events) { if gui.handle(&e) { continue; } if let Event::KeyDown { key: key::F12, .. } = e { gui.debug = !gui.debug; } }
+        for e in std::mem::take(&mut win.events) { if gui.handle(&e) { continue; } match e { Event::KeyDown { key: key::F12, .. } => gui.debug = !gui.debug, Event::KeyDown { key: k, mods, .. } if mods & key::CTRL != 0 => { let d = match k as u8 { b'+' | b'=' => 0.25, b'-' => -0.25, _ => 0. }; let s = (gui.scale() + d).clamp(0.75, 3.); gui.set_scale(s); } _ => {} } }
         for ev in gui.events() { match ev {
             Ev::Click(i) if i == reset => { gui.set_value(freq, 3.); gui.set_value(damp, 0.8); gui.set_value(nmode, 3.); dirty = true; }
             Ev::Click(i) if i == copy => { let s = format!("log: f={:.2} d={:.2} n={}", gui.value(freq), gui.value(damp), gui.value(nmode)); gui.set_label(log, &s); }

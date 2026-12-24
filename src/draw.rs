@@ -17,6 +17,9 @@ pub struct DrawList { pub prims: Vec<Prim> }
 impl DrawList {
     pub fn new() -> Self { Self::default() }
     pub fn clear(&mut self) { self.prims.clear() }
+    /// Move primitives `from`.. so that `a` becomes the origin, enlarge them by `s`, then move them by `b`. When enlarged, plain rectangles snap to whole pixels: borders stay sharp and never vanish.
+    pub fn place(&mut self, from: usize, a: [f32; 2], s: f32, b: [f32; 2]) { for p in &mut self.prims[from..] { let [x, y, w, h] = p.r; let (x, y) = (x - a[0], y - a[1]);
+        p.r = match p.kind { SEGMENT => [x * s + b[0], y * s + b[1], (w - a[0]) * s + b[0], (h - a[1]) * s + b[1]], RECT if s != 1. => { let (u, v) = ((x * s).round(), (y * s).round()); [u + b[0], v + b[1], (((x + w) * s).round() - u).max(1.), (((y + h) * s).round() - v).max(1.)] } _ => [x * s + b[0], y * s + b[1], w * s, h * s] }; p.ext *= s; } }
     #[inline] fn put(&mut self, r: [f32; 4], kind: u32, color: u32, ext: f32) { self.prims.push(Prim { r, kind, color, ext, _pad: 0 }) }
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: u32) { if w > 0. && h > 0. { self.put([x, y, w, h], RECT, c, 0.) } }
     /// Outline of thickness `t`, inside the rectangle.
