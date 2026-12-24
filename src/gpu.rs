@@ -19,7 +19,7 @@ gl! { Fns;
     glGenBuffers(n:i32,b:*mut u32); glDeleteBuffers(n:i32,b:*const u32); glBindBuffer(t:u32,b:u32); glBufferData(t:u32,s:isize,d:*const c_void,u:u32); glBufferSubData(t:u32,o:isize,s:isize,d:*const c_void); glGetBufferSubData(t:u32,o:isize,s:isize,d:*mut c_void);
     glGenVertexArrays(n:i32,v:*mut u32); glDeleteVertexArrays(n:i32,v:*const u32); glBindVertexArray(v:u32); glEnableVertexAttribArray(i:u32); glVertexAttribPointer(i:u32,n:i32,t:u32,z:u8,s:i32,o:*const c_void); glVertexAttribIPointer(i:u32,n:i32,t:u32,s:i32,o:*const c_void); glVertexAttribDivisor(i:u32,d:u32);
     glDrawArraysInstanced(m:u32,f:i32,n:i32,k:i32); glDrawArrays(m:u32,f:i32,n:i32); glDrawElements(m:u32,n:i32,t:u32,o:*const c_void);
-    glGenTextures(n:i32,t:*mut u32); glDeleteTextures(n:i32,t:*const u32); glActiveTexture(t:u32); glBindTexture(t:u32,x:u32); glTexImage2D(t:u32,l:i32,i:i32,w:i32,h:i32,b:i32,f:u32,y:u32,d:*const c_void); glTexSubImage2D(t:u32,l:i32,x:i32,y:i32,w:i32,h:i32,f:u32,k:u32,d:*const c_void); glCopyTexSubImage2D(t:u32,l:i32,x:i32,y:i32,a:i32,b:i32,w:i32,h:i32); glTexParameteri(t:u32,p:u32,v:i32); glPixelStorei(p:u32,v:i32);
+    glGenTextures(n:i32,t:*mut u32); glDeleteTextures(n:i32,t:*const u32); glActiveTexture(t:u32); glBindTexture(t:u32,x:u32); glTexImage2D(t:u32,l:i32,i:i32,w:i32,h:i32,b:i32,f:u32,y:u32,d:*const c_void); glTexSubImage2D(t:u32,l:i32,x:i32,y:i32,w:i32,h:i32,f:u32,k:u32,d:*const c_void); glTexImage3D(t:u32,l:i32,i:i32,w:i32,h:i32,d:i32,b:i32,f:u32,y:u32,p:*const c_void); glTexSubImage3D(t:u32,l:i32,x:i32,y:i32,z:i32,w:i32,h:i32,d:i32,f:u32,k:u32,p:*const c_void); glCopyTexSubImage2D(t:u32,l:i32,x:i32,y:i32,a:i32,b:i32,w:i32,h:i32); glTexParameteri(t:u32,p:u32,v:i32); glPixelStorei(p:u32,v:i32);
     glGenFramebuffers(n:i32,f:*mut u32); glDeleteFramebuffers(n:i32,f:*const u32); glBindFramebuffer(t:u32,f:u32); glFramebufferTexture2D(t:u32,a:u32,x:u32,e:u32,l:i32); glCheckFramebufferStatus(t:u32) -> u32; glReadPixels(x:i32,y:i32,w:i32,h:i32,f:u32,t:u32,d:*mut c_void);
     glGenQueries(n:i32,q:*mut u32); glDeleteQueries(n:i32,q:*const u32); glBeginQuery(t:u32,q:u32); glEndQuery(t:u32); glGetQueryObjectiv(q:u32,p:u32,v:*mut i32); glGetQueryObjectui64v(q:u32,p:u32,v:*mut u64);
 }
@@ -138,6 +138,8 @@ impl VBuf {
     pub fn read<T: Pod>(&self) -> Vec<T> { assert_eq!(std::mem::size_of::<T>(), self.stride, "VBuf: element size differs from the attribute layout"); let mut v = Vec::with_capacity(self.n); if self.n > 0 { unsafe { self.gl.glBindBuffer(0x8892, self.vbo); self.gl.glGetBufferSubData(0x8892, 0, (self.n * self.stride) as isize, v.as_mut_ptr() as _); v.set_len(self.n); } } v }
     /// Draw every instance as a triangle strip of `nv` vertices.
     pub fn strips(&self, nv: i32) { if self.n > 0 { unsafe { self.gl.glBindVertexArray(self.vao); self.gl.glDrawArraysInstanced(5, 0, nv, self.n as i32); } } }
+    /// Draw every instance as `nv` / 3 triangles made by the shader.
+    pub fn solids(&self, nv: i32) { if self.n > 0 { unsafe { self.gl.glBindVertexArray(self.vao); self.gl.glDrawArraysInstanced(4, 0, nv, self.n as i32); } } }
     pub fn triangles_many(&self, k: usize) { if self.n > 0 && k > 0 { unsafe { self.gl.glBindVertexArray(self.vao); self.gl.glDrawArraysInstanced(4, 0, self.n as i32, k as i32); } } }
     pub fn triangles(&self) { if self.n > 0 { unsafe { self.gl.glBindVertexArray(self.vao); self.gl.glDrawArrays(4, 0, self.n as i32); } } }
     pub(crate) fn bind(&self) { unsafe { self.gl.glBindVertexArray(self.vao) } }

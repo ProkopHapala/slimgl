@@ -275,7 +275,59 @@ This is **not a new idea for us**: `FireCore/web/common_js/MeshRenderer.js` alre
 
 ### 5.5 Maps larger than the memory of the GPU (deferred)
 
+Seen from above or at limited tilt this is solved by `Map` as far as memory reaches: only tiles that exist take space, and the program may exchange them while running. What remains is loading by itself, and coarse levels for places where fine tiles are missing.
+
 One float texture reaches 8192 x 8192 in 256 MB (its maxima add 85 MB). Beyond that: tiles of 512 x 512 in an `Atlas`-like texture, a small index texture from tile to slot, and coarser levels where tiles are missing. `Field::relief` walks a pyramid already, so only its lookup would change. To be done when a program needs it.
+
+### 5.6 Surfaces met by the ray, without a mesh
+
+A pixel solves for its own point. Nothing is triangulated and only a few numbers per part are uploaded, so changing a shape costs microseconds. Outlines are exact at any zoom. All of these write true depth and work inside `Layers`.
+
+| | what it is | how the ray finds it |
+|---|---|---|
+| `Map` | static heights over a plane, seen from above or at limited tilt | one read from above; tilted: a few secant steps between bounds |
+| `Field::relief` | heights in any view, also nearly flat ones | walk down a pyramid of maxima, then the exact bilinear cell |
+| `Solids` | whole ellipsoids, tori, saddles, ... | polynomial of degree 2 or 4 |
+| `Rounds` | a line or an arc turned around an axis | degree 2 (cylinder, cone, sphere, disc) or 4 (torus) |
+| `Patches` | quadratic Bezier triangle | Newton if at most one hit is possible, else degree 4 |
+
+**Limited tilt.** The height under the ray minus the height of the ray falls steadily as long as the ground is less steep than the ray, so there is exactly one solution and no search is needed. `Map::tilt(camera)` returns the steepest ground divided by the steepness of the ray: below 1 the picture is exact, above 1 hidden parts may show and `relief` is the right tool.
+
+**Static on the GPU, dynamic set of tiles** (decision of the user). Colour, shading and coarser levels are computed once, when a tile is put in. The shader finds a tile itself through a hash table kept in a small texture. The CPU touches that table only when a tile is added or removed, never per frame. Coordinates of tiles are whole numbers; `origin` should be moved near the camera, because 32 bits have 7 digits.
+
+**Time** at 640x480 for 2048x2048 heights (median, Intel / NVIDIA GTX 1650): from above about 0.2 / 0.3 ms, tilted 0.5 / 0.4 ms, `relief` tilted 2-6 / 1.8 ms, triangles 43 / 9 ms. Times on Intel vary by a factor of 2 between runs.
+
+**Rounding.** `turned` takes an outline of points (along the axis, distance from it, rounding) and replaces each corner by the arc that touches both lines. `beveled` takes corners as balls: edges become parts of cylinders, or of cones where the radii differ, and faces become flat triangles touching the balls. Only convex edges are rounded; a concave edge stays sharp. A rounding that does not fit panics.
+
+**Torus.** Centred on its axis the quartic is `(p.p + R^2 - r^2)^2 = 4 R^2 (p.p - (p.a)^2)`. It becomes biquadratic (two square roots) only for special rays, so the general polynomial is solved between its extremes, as for `Solids`. An arc whose centre lies beyond the axis (pointed nose of a bullet) uses the same formula; its second, mirrored sheet is rejected.
+
+**Seams between Bezier triangles.** Three things made single-pixel holes. They are recorded here because any other patch type will meet them:
+1. Two solutions with the same parameter are a double root, and rounding removes its change of sign. Extremes that almost touch zero are therefore tried too, and Newton decides.
+2. A root exactly on the common edge may fall just outside 0..1 for both neighbours. The search range is a little wider than the patch.
+3. The GPU places corners to 1/256 pixel, so the rays of two neighbours differ. The margin at the edge is that shift expressed in the parameters of the patch: invisible from the front, larger from the side.
+
+### 5.7 B-spline and NURBS surfaces (deferred, design only)
+
+**Aim:** smooth surfaces from a grid of control points that may move in every frame. Only the control points are uploaded; no mesh is built on the CPU.
+
+**Idea of the user:** real patches are mostly nearly flat, so the ray meets them once, rarely twice. Optimize for that. Bisection quickly gives a good box, or a linear estimate of the convex hull, in which Newton finds the point.
+
+**One kind of patch.** Uniform B-splines and NURBS are both turned into Bezier patches by a fixed linear map (knot insertion): a bicubic patch has 16 control points. With weights, the points are `(w x, w y, w z, w)` and nothing else changes. So one shader serves both; the conversion of uniform B-splines can run in the vertex shader from a texture of control points, so moving a point uploads 16 bytes.
+
+**Finding the point.** Take two planes through the ray. Distances of the control points to them give two equations `f(u,v) = g(u,v) = 0`, again Bezier functions, without the third coordinate. This also works with weights.
+1. *Can there be two hits?* The normals of the patch are a Bezier function of degree 5 x 5. If all its control normals are on one side of all rays, there is at most one hit. `patch.rs` uses this test already. Cheaper and slightly weaker: cones around the tangents along u and along v.
+2. *One hit (the usual case).* Start from the flat patch through the corners, then Newton. For nearly flat patches 2-3 steps are expected.
+3. *Otherwise split.* Halve the patch in the longer direction until every piece passes the test. This happens once for all pixels, in the vertex shader or on the CPU, not in every pixel. A piece is an instance with its range of u and v. Only pieces at the silhouette stay undecided; there Newton starts from both ends and the nearer hit wins.
+
+**Where the pixel starts.** Two candidates, to be measured against each other:
+- *A. Box:* a prism around the control points, as in `patch.rs`. Few vertices, but pixels beside the patch are computed in vain, and the start is only the flat estimate.
+- *B. Coarse grid:* the vertex shader draws the patch as a small grid, for example 4 x 4, moved outwards by the largest distance between grid and surface. Interpolated u and v are a very good start, so one Newton step may be enough. Triangles cost about 5 ns each on Intel, so 1000 patches x 32 triangles are roughly 0.2 ms. This is the first one to try.
+
+**Limits known beforehand.** A bicubic patch can be met up to 18 times, so there is no polynomial to fall back on, and strongly folded patches depend on the splitting. Transparency in `Layers` needs every hit, not just the nearest, so each piece must have at most one. Trimmed NURBS (holes cut by curves) need an inside test in u, v; a small signed distance texture per patch would do and would reuse the text shader. The seams of 5.6 apply here too.
+
+**Order of work:** (1) one bicubic Bezier patch with method B against a fine reference on the CPU, counting holes over many views as for `Patches`; (2) method A, compare times; (3) the test for one hit and the splitting; (4) B-spline grids from a texture, dragging control points; (5) weights; (6) trimming, only if a program needs it.
+
+**Until then:** `Patch::smooth` makes a smooth-looking body from corners and normals, and `Mesh::uv` draws any parametric surface as triangles.
 
 ## 6. Existing code to reuse
 

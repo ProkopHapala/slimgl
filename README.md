@@ -55,23 +55,25 @@ Debian/Ubuntu: `sudo apt install libsdl2-dev`
 
 ## Examples
 
-`cargo run --release --example <name>`
+Run from this folder, for example `cargo run --release --example shapes`:
 
 | Example | Shows |
 |---|---|
-| `hello` | the program above |
-| `gui` | all widgets, a 100,000-row table, a plot kept as an image; F12 shows what is cached |
-| `molecules` | `.xyz` viewer: styles, labels, atom table, picking, distances, dragging atoms |
-| `browser` | thousands of molecules as thumbnails, filter, larger view (give it a folder of .xyz files) |
-| `solids` | curved solids without triangles, ray marching, selecting among 100,000 points with a shape |
-| `editor` | groups with pivots, handles, sliders and formulas typed while it runs, an editable curve, glass, smooth outlines |
-| `map` | 16 million heights without triangles, flying over them |
-| `shader` | reaction-diffusion in a fragment shader, reloaded when the file is edited |
-| `scene` | small editor: gizmo, rectangle selection, isosurface, 3000 copies of a mesh, trails, menu, tree, console |
-| `plot` | curves, log axes, heatmap with contours, the same field as a surface, a diagram to edit |
-| `truss` | girder dynamics coloured by strain; pull it with the mouse |
-| `particles` | 200,000 particles moved by a compute shader (or `--cpu`) |
-| `bench` | cost of large moving scenes, runs hidden |
+| `cargo run --release --example hello` | the program above |
+| `cargo run --release --example gui` | all widgets, a 100,000-row table, a plot kept as an image; F12 shows what is cached |
+| `cargo run --release --example molecules` | `.xyz` viewer: styles, labels, atom table, picking, distances, dragging atoms |
+| `cargo run --release --example browser` | thousands of molecules as thumbnails, filter, larger view (give it a folder of .xyz files) |
+| `cargo run --release --example solids` | curved solids without triangles, ray marching, selecting among 100,000 points with a shape |
+| `cargo run --release --example shapes` | rocket, cartridges, shell, bolt and bevelled box with exact round edges; curved triangles edited by their control points |
+| `cargo run --release --example editor` | groups with pivots, handles, sliders and formulas typed while it runs, an editable curve, glass, smooth outlines |
+| `cargo run --release --example map` | 16 million heights without triangles, flying over them |
+| `cargo run --release --example world` | islands scattered over 1000 x 1000 km at one height per metre, from above or tilted |
+| `cargo run --release --example shader` | reaction-diffusion in a fragment shader, reloaded when the file is edited |
+| `cargo run --release --example scene` | small editor: gizmo, rectangle selection, isosurface, 3000 copies of a mesh, trails, menu, tree, console |
+| `cargo run --release --example plot` | curves, log axes, heatmap with contours, the same field as a surface, a diagram to edit |
+| `cargo run --release --example truss` | girder dynamics coloured by strain; pull it with the mouse |
+| `cargo run --release --example particles` | 200,000 particles moved by a compute shader (or `--cpu`) |
+| `cargo run --release --example bench` | cost of large moving scenes, runs hidden |
 
 All except `bench` accept `--shot file.png --frames N --size WxH`: they run hidden, save the last frame and print frame times.
 

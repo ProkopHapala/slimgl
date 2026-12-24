@@ -85,6 +85,10 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 - [ ] **Controls tied to numbers without coding** (implemented: `Binds`, `Props`)
 - [ ] **Large height maps without triangles** (implemented: `Field::relief`; `examples/map.rs`). Maps larger than the memory of the GPU: DESIGN.md 5.5, deferred
 - [ ] Far backdrop from prerendered views (clouds, distant terrain, trees): designed in DESIGN.md 5.4, **deferred by the user**
+- [ ] **Static maps from above and at limited tilt** (implemented: `Map`; `examples/world.rs`): no search along the ray, dense or sparse, tiles may be added and removed at any time
+- [ ] **Quadratic Bezier triangles** (implemented: `Patches`; `examples/shapes.rs`), also through corners with given normals
+- [ ] **Technical shapes** (implemented: `Rounds`, `turned`, `beveled`; `examples/shapes.rs`): flat faces, cylinders, cones, spheres and parts of tori, every corner with its own rounding
+- NURBS and B-spline surfaces: deferred by the user, design in DESIGN.md 5.7
 - [ ] **Bounding boxes for picking and selecting** (implemented: `Bvh`). Measured per ray, tree against plain loop: 1000 spheres 0.3 / 2 us, 10,000: 0.4 / 21 us, 200,000: 1.1 / 418 us. Original condition: **only after a measurement** shows that the plain loop is too slow (`common/maps/kBoxes.h`, `FireCore/web/common_js/Buckets.js`)
 
 ## Milestone 5: GPU simulation

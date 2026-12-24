@@ -54,12 +54,16 @@ fn roots(k: &[f64]) -> Vec<f64> { if k.len() < 2 { return vec![]; } let f = |s: 
 const V: &str = "layout(location=0) in vec4 o; layout(location=1) in vec4 x; layout(location=2) in vec4 y; layout(location=3) in vec4 z; layout(location=4) in vec4 w; layout(location=5) in vec4 a; layout(location=6) in vec4 c; layout(location=7) in vec4 b; layout(location=8) in vec4 l;
 out vec3 wp; flat out vec4 col; flat out mat3 M; flat out vec3 O; flat out vec4 fw,fa,fc,fb,fl; flat out int kind;
 void main(){ int k=1<<gl_VertexID; vec3 q=vec3((0x287a&k)!=0,(0x02af&k)!=0,(0x31e3&k)!=0)*2.-1.; mat3 A=mat3(x.xyz,y.xyz,z.xyz); if(determinant(A)<0.) q.x=-q.x; wp=o.xyz+A*q; M=inverse(A); O=o.xyz; col=unpack(floatBitsToUint(o.w)); fw=w; fa=a; fc=c; fb=b; fl=vec4(l.xyz,x.w); kind=int(y.w); gl_Position=VP*vec4(wp,1); }";
-// f along the ray is a polynomial of degree 4 in s, 0 at the entry of the cube and 1 at the exit. Its first root is found between the roots of its derivative,
-// those between the roots of the second derivative (after C. Yuksel, High-Performance Polynomial Root Finding): no special cases, exact enough in 32 bits.
-const F: &str = "in vec3 wp; flat in vec4 col; flat in mat3 M; flat in vec3 O; flat in vec4 fw,fa,fc,fb,fl; flat in int kind; out vec4 o; float k[5]; float T,Was; vec3 D3; bool take(float s){ return Was<0.||zof(wp+D3*(T*(1.-s)))>Was; } /* behind the previous layer? */
+/// Roots in 0..1 of k[0] + k[1] s + .. + k[4] s^4, in order: each lies between two extremes, those between the roots of the second derivative.
+pub(crate) const ROOTS: &str = "float k[5];
 float f4(float s){ return (((k[4]*s+k[3])*s+k[2])*s+k[1])*s+k[0]; } float f3(float s){ return ((4.*k[4]*s+3.*k[3])*s+2.*k[2])*s+k[1]; } float f2(float s){ return (12.*k[4]*s+6.*k[3])*s+2.*k[2]; }
 float cubic(float a,float b){ float s=.5*(a+b), up=f3(b)>0.?1.:-1.; if(f3(a)*up>0.) return b; for(int i=0;i<30;i++){ float v=f3(s), l=s; if(v*up>0.) b=s; else a=s; s-=v/f2(s); if(!(s>a&&s<b)) s=.5*(a+b); if(abs(s-l)<1e-6) break; } return s; }
 float quartic(float a,float b){ float s=.5*(a+b), up=f4(b)>0.?1.:-1.; for(int i=0;i<30;i++){ float v=f4(s), l=s; if(v*up>0.) b=s; else a=s; s-=v/f3(s); if(!(s>a&&s<b)) s=.5*(a+b); if(abs(s-l)<1e-6) break; } return s; }
+int roots(out vec4 r,float touch){ /* touch>0: also places where f only comes this close to 0, two roots that rounding may hide; the caller must verify them */  float A=12.*k[4], B=3.*k[3], C=2.*k[2], D=B*B-A*C, r1=1., r2=1.; r=vec4(0); if(D>0.){ float q=sqrt(D), h=B>0.?-(B+q):q-B; r1=clamp(h/A,0.,1.); r2=clamp(C/h,0.,1.); if(!(r1==r1)) r1=1.; if(!(r2==r2)) r2=1.; if(r1>r2){ q=r1; r1=r2; r2=q; } }
+  int n=0; float x0=0., v0=k[0]; for(int i=0;i<4;i++){ float x1=1.; if(i<3){ float lo=i==0?0.:i==1?r1:r2, hi=i==0?r1:i==1?r2:1.; if(hi<=lo) continue; x1=cubic(lo,hi); if(x1<=x0) continue; } float v1=f4(x1); if(v0>0.!=v1>0.) r[n++]=quartic(x0,x1); else if(i<3&&n<4&&abs(v1)<touch) r[n++]=x1; x0=x1; v0=v1; } return n; }\n";
+// f along the ray is a polynomial of degree 4 in s, 0 at the entry of the cube and 1 at the exit. Its first root is found between the roots of its derivative,
+// those between the roots of the second derivative (after C. Yuksel, High-Performance Polynomial Root Finding): no special cases, exact enough in 32 bits.
+const F: &str = "in vec3 wp; flat in vec4 col; flat in mat3 M; flat in vec3 O; flat in vec4 fw,fa,fc,fb,fl; flat in int kind; out vec4 o; float T,Was; vec3 D3; bool take(float s){ return Was<0.||zof(wp+D3*(T*(1.-s)))>Was; } /* behind the previous layer? */
 void main(){ vec3 d=dirTo(wp), e=M*(wp-O), g=M*d, a=(-1.-e)/g, b=(1.-e)/g, m=min(a,b); float t=max(max(m.x,m.y),m.z); vec3 n=t==m.x?vec3(-sign(g.x),0,0):t==m.y?vec3(0,-sign(g.y),0):vec3(0,0,-sign(g.z)); if(Vp.z>.5) t=max(t,-length(wp-Eye)); if(t>=0.) discard;
   vec3 p=e+g*t, q=-g*t; bool open=(kind&1)!=0; /* p + q s */
   k[0]=dot(((fa.xyz*p+fc.xyz)*p+fb.xyz)*p+fl.xyz,p)+fl.w; k[1]=dot(((4.*fa.xyz*p+3.*fc.xyz)*p+2.*fb.xyz)*p+fl.xyz,q); k[2]=dot((6.*fa.xyz*p+3.*fc.xyz)*p+fb.xyz,q*q); k[3]=dot(4.*fa.xyz*p+fc.xyz,q*q*q); k[4]=dot(fa.xyz,q*q*q*q);
@@ -75,7 +79,7 @@ void main(){ vec3 d=dirTo(wp), e=M*(wp-O), g=M*d, a=(-1.-e)/g, b=(1.-e)/g, m=min
 /// A list of solids, drawn in one call. Upload only when they change.
 pub struct Solids { gl: Rc<Gl>, sh: Shader, buf: VBuf }
 impl Solids {
-    pub fn new(gl: &Rc<Gl>) -> Solids { Solids { gl: gl.clone(), sh: Shader::new(gl, &format!("{COM}{V}"), &format!("{COM}{LAYER}{ZOUT}{F}")), buf: VBuf::new(gl, &[Attr::F(4); 9], true) } }
+    pub fn new(gl: &Rc<Gl>) -> Solids { Solids { gl: gl.clone(), sh: Shader::new(gl, &format!("{COM}{V}"), &format!("{COM}{LAYER}{ZOUT}{ROOTS}{F}")), buf: VBuf::new(gl, &[Attr::F(4); 9], true) } }
     pub fn set(&mut self, s: &[Solid]) { self.buf.upload(s) }
     /// Colours with alpha < 255 need `Layers`; without it everything is solid.
     pub fn draw(&self, cam: &Camera) { self.gl.state(true, true, Blend::Off, true); cam.set(&self.gl, &self.sh); self.buf.strips(14); }
