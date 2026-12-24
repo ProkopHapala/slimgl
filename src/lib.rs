@@ -17,12 +17,14 @@ pub mod draw;
 pub mod gui;
 pub mod view3d;
 pub mod field;
+pub mod files;
 
 pub use draw::{Batch, Draw2, DrawList};
 pub use field::Field;
+pub use files::FileDialog;
 pub use gpu::{Gl, Shader, Target, Tex, VBuf};
 pub use gui::{Cache, Ev, Gui, Id, Side};
-pub use sys::{Event, Window};
+pub use sys::{Event, Keys, Window};
 pub use view3d::{Camera, GraphView, Lines, Mesh, PointStyle, Stick, View};
 
 /// Opaque colour from `0xRRGGBB`.

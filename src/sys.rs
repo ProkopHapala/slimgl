@@ -42,6 +42,18 @@ pub mod key {
     pub const RIGHT: i32 = 79 | S; pub const LEFT: i32 = 80 | S; pub const DOWN: i32 = 81 | S; pub const UP: i32 = 82 | S; pub const KP_ENTER: i32 = 88 | S;
     pub const SHIFT: u16 = 0x0003; pub const CTRL: u16 = 0x00C0; pub const ALT: u16 = 0x0300;
 }
+/// Key bindings as data, so that a program can list, show and change them. In the main loop: `match keys.hit(&e) { Some(SAVE) => .. }` with the numbers returned by `add`.
+#[derive(Clone, Debug, Default)] pub struct Keys { /** action, key code, modifiers */ pub list: Vec<(String, i32, u16)> }
+impl Keys {
+    fn norm(m: u16) -> u16 { [key::SHIFT, key::CTRL, key::ALT].into_iter().filter(|g| m & g != 0).sum() }
+    fn find(&self, k: i32, m: u16) -> Option<usize> { self.list.iter().position(|b| b.1 == k && b.2 == Self::norm(m)) }
+    #[track_caller] pub fn add(&mut self, action: &str, k: i32, mods: u16) -> usize { if let Some(i) = self.find(k, mods) { panic!("key {} is used for both {:?} and {action:?}", self.text(i), self.list[i].0); } self.list.push((action.into(), k, Self::norm(mods))); self.list.len() - 1 }
+    pub fn hit(&self, e: &Event) -> Option<usize> { if let Event::KeyDown { key, mods, .. } = e { self.find(*key, *mods) } else { None } }
+    /// Use the key of this event for action `i`. False if it is only a modifier, or taken by another action.
+    pub fn rebind(&mut self, i: usize, e: &Event) -> bool { let Event::KeyDown { key, mods, .. } = e else { return false }; if (224 | 1 << 30..=231 | 1 << 30).contains(key) || self.find(*key, *mods).is_some_and(|j| j != i) { return false; } self.list[i].1 = *key; self.list[i].2 = Self::norm(*mods); true }
+    /// For example `Ctrl+Shift+S`.
+    pub fn text(&self, i: usize) -> String { let (_, k, m) = self.list[i]; let mut s = String::new(); for (g, n) in [(key::CTRL, "Ctrl+"), (key::ALT, "Alt+"), (key::SHIFT, "Shift+")] { if m & g != 0 { s += n; } } match k { key::SPACE => s += "Space", 33..=126 => s.push((k as u8 as char).to_ascii_uppercase()), key::RETURN => s += "Enter", key::ESCAPE => s += "Esc", key::TAB => s += "Tab", key::BACKSPACE => s += "Backspace", key::DELETE => s += "Del", key::LEFT => s += "Left", key::RIGHT => s += "Right", key::UP => s += "Up", key::DOWN => s += "Down", key::HOME => s += "Home", key::END => s += "End", key::PAGEUP => s += "PgUp", key::PAGEDOWN => s += "PgDn", _ if (key::F1..=key::F12).contains(&k) => s += &format!("F{}", k - key::F1 + 1), _ => s += &format!("#{k}") } s }
+}
 pub const LEFT: u8 = 1; pub const MIDDLE: u8 = 2; pub const RIGHT: u8 = 3;
 
 #[derive(Clone, Debug, PartialEq)]

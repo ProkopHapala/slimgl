@@ -3,7 +3,7 @@
 //! Every node has an explicit [`Cache`] setting. A node that is not `Inherit` is a *unit*: it owns one buffer of primitives, and for
 //! `Image` also a texture. Changing a widget rebuilds only its unit; moving or scrolling a unit rebuilds nothing.
 use crate::{draw::*, field::Field, gpu::*, sys::{self, key, Event}};
-use std::{fmt::Write, rc::Rc};
+use std::{collections::BTreeSet, fmt::Write, rc::Rc};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)] pub struct Id(u32);
 
@@ -23,25 +23,28 @@ pub enum Cache {
 /// Something the user did. Programmatic changes (`set_value`, ..) do not produce events.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ev { Click(Id), Value(Id, f64), Check(Id, bool), Text(Id, String), /** row or option clicked; in a `multi` list ask `is_selected` for the new state */ Select(Id, usize), /** table cell typed in */ Cell { id: Id, row: usize, col: usize, text: String }, /** a canvas was created or changed size: call `paint` again */ Paint(Id),
+    /** entry of a menu or of [`Gui::popup`] */ Menu(Id, usize), /** right click in a list or table (the row is selected first): the place to call `popup` */ Context(Id),
+    /** double click (or Enter) on a row of a list or table */ Open(Id, usize), /** header of a table clicked: the application sorts its rows */ Sort { id: Id, col: usize, down: bool }, /** Ctrl+C in a table, see `copy_rows` */ Copy(Id),
     /// Left button in a canvas, in its own coordinates (or pixels from its corner). The motion is reported until the button is released, also outside.
     Point { id: Id, at: [f64; 2], what: Press } }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum Press { Down, Move, Up }
 
 // One `Item` is a label, button, slider, number, checkbox or text box, depending on flags. Like GUIPanel in our C++ GUI.h.
-pub const BUTTON: u32 = 1; pub const SLIDER: u32 = 2; pub const DRAG: u32 = 4; pub const TEXT: u32 = 8; pub const CHECK: u32 = 16; pub const INT: u32 = 32; pub const READONLY: u32 = 64; pub const SEP: u32 = 128;
+pub const BUTTON: u32 = 1; pub const SLIDER: u32 = 2; pub const DRAG: u32 = 4; pub const TEXT: u32 = 8; pub const CHECK: u32 = 16; pub const INT: u32 = 32; pub const READONLY: u32 = 64; pub const SEP: u32 = 128; pub const PROMPT: u32 = 256;
 #[derive(Clone, Debug)]
-pub struct Item { pub flags: u32, pub label: String, pub value: f64, pub lo: f64, pub hi: f64, /** DRAG: change per pixel */ pub step: f64, /** decimals shown */ pub digits: usize, pub text: String, /** of the text; 0 = from the theme */ pub color: u32 }
-impl Item { fn new(flags: u32, label: &str) -> Item { Item { flags, label: label.into(), value: 0., lo: f64::NEG_INFINITY, hi: f64::INFINITY, step: 0.01, digits: 3, text: String::new(), color: 0 } } fn is(&self, f: u32) -> bool { self.flags & f != 0 }
+pub struct Item { pub flags: u32, pub label: String, pub value: f64, pub lo: f64, pub hi: f64, /** DRAG: change per pixel */ pub step: f64, /** decimals shown */ pub digits: usize, pub text: String, /** of the text; 0 = from the theme */ pub color: u32, /** lines entered before, of a prompt */ pub hist: Vec<String> }
+impl Item { fn new(flags: u32, label: &str) -> Item { Item { flags, label: label.into(), value: 0., lo: f64::NEG_INFINITY, hi: f64::INFINITY, step: 0.01, digits: 3, text: String::new(), color: 0, hist: vec![] } } fn is(&self, f: u32) -> bool { self.flags & f != 0 }
     fn show(&self) -> String { if self.is(TEXT) { self.text.clone() } else if self.is(INT) { format!("{}", self.value) } else { format!("{:.*}", self.digits, self.value) } } }
 
 struct Column { name: String, chars: usize, edit: bool }
+#[derive(Clone)] struct Row { text: String, depth: usize, open: bool }
 enum Kind {
     Group { title: String, row: bool, open: bool },
     Scroll { h: i32, fit: bool }, // its only child is the content group; `fit`: only as high as the content, at most h
     Item(Item),
-    Choice { label: String, items: Vec<String>, sel: usize },
-    List { items: Vec<String>, sel: Vec<bool>, multi: bool, rows: usize, top: usize },
-    Table { cols: Vec<Column>, cells: Vec<String>, rows: usize, top: usize, n: usize, sel: Option<usize> },
+    Choice { label: String, items: Vec<String>, sel: usize, /** shows only its label and keeps no selection */ menu: bool },
+    List { items: Vec<Row>, /** indices of items not hidden in closed branches */ vis: Vec<usize>, sel: Vec<bool>, multi: bool, rows: usize, top: usize },
+    Table { cols: Vec<Column>, cells: Vec<String>, rows: usize, top: usize, n: usize, /** last row clicked */ sel: Option<usize>, more: BTreeSet<usize>, sort: Option<(usize, bool)> },
     Tabs { names: Vec<String>, sel: usize }, // one child group per tab, only the selected one is visible
     Canvas { h: i32, list: DrawList, world: Option<Box<World>> },
     Picture(Rc<Target>),
@@ -49,10 +52,12 @@ enum Kind {
 /// Canvas with its own coordinates: data stay on the GPU, moving and zooming change only uniforms and the axis labels.
 struct World { /** left, bottom, right, top; may run backwards */ view: [f64; 4], home: [f64; 4], /** same scale in x and y */ equal: bool, axes: bool, /** axis shows powers of ten */ log: [bool; 2], data: Batch, top: Batch, field: Option<(Rc<Field>, [f64; 4])> }
 struct Unit { batch: Batch, img: Option<Target>, /** primitives are out of date */ dirty: bool, /** pixels are out of date */ stale: bool, flash: u8 }
-struct Node { kind: Kind, parent: Option<u32>, kids: Vec<u32>, r: [i32; 4], cache: Cache, visible: bool, unit: Option<Unit>, tip: String } // r = x,y relative to the parent, w,h
+struct Node { kind: Kind, parent: Option<u32>, kids: Vec<u32>, r: [i32; 4], cache: Cache, visible: bool, unit: Option<Unit>, tip: String, /** changed by the user since the last `sync` */ touched: bool } // r = x,y relative to the parent, w,h
 
-#[derive(Clone, Copy, PartialEq, Debug)] enum Grab { None, Move(u32, f32, f32), /** title of a docked window held, not yet pulled out */ Pull(u32, f32, f32), /** edge of docks[i] */ Edge(usize), /** canvas view moved from this mouse position */ Pan(u32, f32, f32), /** left button held in a canvas */ Point(u32), Slide(u32), Num(u32, f32, f64), Press(u32), Bar(u32), Select }
-struct Edit { n: u32, cell: Option<(usize, usize)>, buf: String, cur: usize, anchor: usize, /** first visible character */ off: usize, bad: bool }
+#[derive(Clone, Copy, PartialEq, Debug)] enum Grab { None, Move(u32, f32, f32), /** title of a docked window held, not yet pulled out */ Pull(u32, f32, f32), /** edge of docks[i] */ Edge(usize), /** canvas view moved from this mouse position */ Pan(u32, f32, f32), /** left button held in a canvas */ Point(u32), Slide(u32), Num(u32, f32, f64), Press(u32), Bar(u32), /** width of a table column: node, column, mouse x, characters */ Column(u32, usize, f32, usize), Select }
+struct Edit { n: u32, cell: Option<(usize, usize)>, buf: String, cur: usize, anchor: usize, /** first visible character */ off: usize, bad: bool, /** position in the history of a prompt */ hist: usize }
+/// Open drop-down or menu of node `n`: at the mouse, or below the node.
+#[derive(Clone)] struct Popup { n: u32, items: Vec<String>, at: Option<[i32; 2]>, hover: Option<usize>, sel: Option<usize>, menu: bool }
 
 /// Side of the screen a window is docked to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum Side { Left, Right, Top, Bottom }
@@ -68,12 +73,12 @@ impl Default for Theme { fn default() -> Self { Theme { bg: 0xFF30343A, title: 0
 /// Row height, character width, padding (px).
 const ROW: i32 = 18; const C: i32 = CH as i32; const PAD: i32 = 3; const LINE: i32 = 16; const BAR: i32 = 8; const DOCK_MIN: i32 = 60;
 
-pub struct Gui { gl: Rc<Gl>, pub d2: Draw2, nodes: Vec<Node>, roots: Vec<u32>, events: Vec<Ev>, relayout: bool, redraw: bool, grab: Grab, hover: Option<u32>, popup: Option<(u32, Option<usize>)>, edit: Option<Edit>, mouse: [f32; 2], /** pixels */ screen: [i32; 2], /** the same in layout units, rounded up */ size: [i32; 2], scale: f32, mods: u16, docks: Vec<Dock>, free: [i32; 4], edge: Option<usize>, /** height of canvases with h = 0 in the window being laid out */ fill: i32, tip: Option<u32>, scratch: DrawList, over: DrawList, pub stats: Stats, pub theme: Theme,
+pub struct Gui { gl: Rc<Gl>, pub d2: Draw2, nodes: Vec<Node>, roots: Vec<u32>, events: Vec<Ev>, relayout: bool, redraw: bool, grab: Grab, hover: Option<u32>, popup: Option<Popup>, /** list or table that gets the arrow keys */ focus: Option<u32>, edit: Option<Edit>, mouse: [f32; 2], /** pixels */ screen: [i32; 2], /** the same in layout units, rounded up */ size: [i32; 2], scale: f32, mods: u16, docks: Vec<Dock>, free: [i32; 4], edge: Option<usize>, /** height of canvases with h = 0 in the window being laid out */ fill: i32, tip: Option<u32>, scratch: DrawList, over: DrawList, pub stats: Stats, pub theme: Theme,
     /// Outline units by cache mode (green Geom, blue Image, red Live; yellow = just rebuilt) and show counters.
     pub debug: bool }
 
 impl Gui {
-    pub fn new(gl: &Rc<Gl>) -> Gui { let (_, w, h) = gl.current_fbo(); Gui { gl: gl.clone(), d2: Draw2::new(gl), nodes: vec![], roots: vec![], events: vec![], relayout: false, redraw: true, grab: Grab::None, hover: None, popup: None, edit: None, mouse: [-1.; 2], screen: [w, h], size: [w, h], scale: 1., mods: 0, docks: vec![], free: [0, 0, w, h], edge: None, fill: 200, tip: None, scratch: DrawList::new(), over: DrawList::new(), stats: Stats::default(), theme: Theme::default(), debug: false } }
+    pub fn new(gl: &Rc<Gl>) -> Gui { let (_, w, h) = gl.current_fbo(); Gui { gl: gl.clone(), d2: Draw2::new(gl), nodes: vec![], roots: vec![], events: vec![], relayout: false, redraw: true, grab: Grab::None, hover: None, popup: None, focus: None, edit: None, mouse: [-1.; 2], screen: [w, h], size: [w, h], scale: 1., mods: 0, docks: vec![], free: [0, 0, w, h], edge: None, fill: 200, tip: None, scratch: DrawList::new(), over: DrawList::new(), stats: Stats::default(), theme: Theme::default(), debug: false } }
     /// Size of everything in the GUI, for high-DPI screens: 1.5 makes a row 27 px high. Sizes and positions given to the GUI, and those a canvas
     /// is painted with, are in units of `scale` pixels. The mouse, `rect` and `free_rect` are in real pixels.
     #[track_caller] pub fn set_scale(&mut self, s: f32) { assert!((0.5..=4.).contains(&s), "gui: scale {s} is not in 0.5..4"); if s == self.scale { return; } self.scale = s; self.fit_screen(); self.relayout = true; for n in &mut self.nodes { if let Some(u) = &mut n.unit { u.dirty = true; u.stale = true; } } }
@@ -92,10 +97,10 @@ impl Gui {
     // ---- building the tree
     fn push(&mut self, parent: Option<Id>, kind: Kind, cache: Cache) -> Id {
         let parent = parent.map(|p| self.inner(p)); let id = self.nodes.len() as u32; if let Some(Id(p)) = parent { assert!(matches!(self.nodes[p as usize].kind, Kind::Group { .. }), "gui: the parent of a new node must be a window, group, row, tab page or scroll content"); self.nodes[p as usize].kids.push(id); self.mark_dirty(Id(p)); } else { self.roots.push(id); }
-        self.nodes.push(Node { kind, parent: parent.map(|p| p.0), kids: vec![], r: [0; 4], cache, visible: true, unit: None, tip: String::new() }); self.relayout = true; Id(id)
+        self.nodes.push(Node { kind, parent: parent.map(|p| p.0), kids: vec![], r: [0; 4], cache, visible: true, unit: None, tip: String::new(), touched: false }); self.relayout = true; Id(id)
     }
     /// Untitled group inside a scroll area or tab bar.
-    fn stack(&mut self, p: u32, cache: Cache, visible: bool) -> Id { let id = self.nodes.len() as u32; self.nodes[p as usize].kids.push(id); self.nodes.push(Node { kind: Kind::Group { title: String::new(), row: false, open: true }, parent: Some(p), kids: vec![], r: [0; 4], cache, visible, unit: None, tip: String::new() }); Id(id) }
+    fn stack(&mut self, p: u32, cache: Cache, visible: bool) -> Id { let id = self.nodes.len() as u32; self.nodes[p as usize].kids.push(id); self.nodes.push(Node { kind: Kind::Group { title: String::new(), row: false, open: true }, parent: Some(p), kids: vec![], r: [0; 4], cache, visible, unit: None, tip: String::new(), touched: false }); Id(id) }
     /// Top-level movable panel at x, y of width `w`. The height follows from the content.
     pub fn window(&mut self, title: &str, x: i32, y: i32, w: i32) -> Id { let id = self.push(None, Kind::Group { title: title.into(), row: false, open: true }, Cache::Geom); self.node(id).r = [x, y, w, 0]; id }
     /// Nested collapsible section; without a title just a vertical stack.
@@ -112,7 +117,7 @@ impl Gui {
         assert!(self.node(id).parent.is_none(), "gui: only windows can be docked"); assert!(size >= DOCK_MIN, "gui: docked size {size} is below {DOCK_MIN} px"); let n = id.0;
         if let Some(d) = self.docks.iter_mut().find(|d| d.n == n) { d.side = side; d.size = size; self.set_docked(id, true); return; }
         let s = self.nodes.len() as u32; let kids = std::mem::replace(&mut self.nodes[n as usize].kids, vec![s]); for &k in &kids { self.nodes[k as usize].parent = Some(s + 1); } // the content moves into a scroll area
-        let new = |kind, parent, kids, cache| Node { kind, parent: Some(parent), kids, r: [0; 4], cache, visible: true, unit: None, tip: String::new() };
+        let new = |kind, parent, kids, cache| Node { kind, parent: Some(parent), kids, r: [0; 4], cache, visible: true, unit: None, tip: String::new(), touched: false };
         self.nodes.push(new(Kind::Scroll { h: ROW, fit: true }, n, vec![s + 1], Cache::Inherit)); self.nodes.push(new(Kind::Group { title: String::new(), row: false, open: true }, s, kids, Cache::Geom));
         let r = self.nodes[n as usize].r; self.docks.push(Dock { n, fill: 200, side, size, on: false, float: [r[0], r[1], r[2]] }); self.set_docked(id, true);
     }
@@ -144,11 +149,26 @@ impl Gui {
     /// Unbounded number changed by dragging, `step` per pixel, or by typing.
     pub fn number(&mut self, p: Id, s: &str, v: f64, step: f64) -> Id { self.item(p, Item { value: v, step, ..Item::new(DRAG, s) }) }
     pub fn text(&mut self, p: Id, s: &str, v: &str) -> Id { self.item(p, Item { text: v.into(), ..Item::new(TEXT, s) }) }
-    #[track_caller] pub fn choice(&mut self, p: Id, s: &str, items: &[&str], sel: usize) -> Id { assert!(sel < items.len(), "choice {s:?}: selected {sel} of {}", items.len()); self.push(Some(p), Kind::Choice { label: s.into(), items: items.iter().map(|s| s.to_string()).collect(), sel }, Cache::Inherit) }
-    /// List showing `rows` lines; `multi` toggles rows independently (check list).
-    pub fn list(&mut self, p: Id, items: &[&str], rows: usize, multi: bool) -> Id { self.push(Some(p), Kind::List { items: items.iter().map(|s| s.to_string()).collect(), sel: vec![false; items.len()], multi, rows, top: 0 }, Cache::Inherit) }
-    /// Table with columns (name, width in characters, editable). Fill it with [`Gui::fill_table`].
-    pub fn table(&mut self, p: Id, cols: &[(&str, usize, bool)], rows: usize) -> Id { self.push(Some(p), Kind::Table { cols: cols.iter().map(|c| Column { name: c.0.into(), chars: c.1, edit: c.2 }).collect(), cells: vec![String::new(); cols.len() * rows], rows, top: 0, n: 0, sel: None }, Cache::Inherit) }
+    #[track_caller] pub fn choice(&mut self, p: Id, s: &str, items: &[&str], sel: usize) -> Id { assert!(sel < items.len(), "choice {s:?}: selected {sel} of {}", items.len()); self.push(Some(p), Kind::Choice { label: s.into(), items: items.iter().map(|s| s.to_string()).collect(), sel, menu: false }, Cache::Inherit) }
+    /// Button that opens a menu; gives `Ev::Menu`. Several in a `row` make a menu bar. An entry "-" is a line.
+    pub fn menu(&mut self, p: Id, s: &str, items: &[&str]) -> Id { self.push(Some(p), Kind::Choice { label: s.into(), items: items.iter().map(|s| s.to_string()).collect(), sel: 0, menu: true }, Cache::Inherit) }
+    /// Open a menu at the mouse; the answer is `Ev::Menu(id, entry)`. `id` may be any node, e.g. the list that sent `Ev::Context`.
+    pub fn popup(&mut self, id: Id, items: &[&str]) { self.cancel(); self.popup = Some(Popup { n: id.0, items: items.iter().map(|s| s.to_string()).collect(), at: Some(self.mouse.map(|x| x as i32)), hover: None, sel: None, menu: true }); self.redraw = true; }
+    /// Line for commands: Enter sends `Ev::Text` and clears it, up and down bring back earlier lines.
+    pub fn prompt(&mut self, p: Id, s: &str) -> Id { self.item(p, Item::new(TEXT | PROMPT, s)) }
+    /// List showing `rows` lines; `multi` toggles rows independently (check list). Also a tree (`set_tree`) and a log (`push_line`). Arrow keys work after a click.
+    pub fn list(&mut self, p: Id, items: &[&str], rows: usize, multi: bool) -> Id { let id = self.push(Some(p), Kind::List { items: vec![], vis: vec![], sel: vec![], multi, rows, top: 0 }, Cache::Inherit); self.set_items(id, items); id }
+    /// Replace all items; the selection is cleared.
+    pub fn set_items(&mut self, id: Id, new: &[&str]) { self.set_rows(id, new.iter().map(|s| (0, *s))) }
+    /// Items with their depth, each followed by its children. Branches that were closed stay closed if their text and depth are unchanged.
+    pub fn set_tree(&mut self, id: Id, new: &[(usize, &str)]) { for (i, w) in new.windows(2).enumerate() { assert!(w[1].0 <= w[0].0 + 1, "gui: tree item {} {:?} has depth {}, its predecessor {}", i + 1, w[1].1, w[1].0, w[0].0); } self.set_rows(id, new.iter().copied()) }
+    fn set_rows<'a>(&mut self, id: Id, new: impl Iterator<Item = (usize, &'a str)>) { let Kind::List { items, sel, .. } = &mut self.node(id).kind else { panic!("gui: {id:?} is not a list") }; let shut: std::collections::HashSet<(usize, String)> = items.drain(..).filter(|r| !r.open).map(|r| (r.depth, r.text)).collect(); items.extend(new.map(|(depth, s)| Row { text: s.into(), depth, open: shut.is_empty() || !shut.contains(&(depth, s.to_string())) })); sel.clear(); sel.resize(items.len(), false); self.unfold(id.0); }
+    /// Recompute the visible items after opening, closing or replacing.
+    fn unfold(&mut self, n: u32) { let Kind::List { items, vis, rows, top, .. } = &mut self.nodes[n as usize].kind else { unreachable!() }; vis.clear(); let mut shut = usize::MAX; for (i, r) in items.iter().enumerate() { if r.depth > shut { continue; } shut = if r.open { usize::MAX } else { r.depth }; vis.push(i); } *top = (*top).min(vis.len().saturating_sub(*rows)); self.mark_dirty(Id(n)); }
+    /// Append a line, dropping the oldest beyond `max`. Follows the end unless the user has scrolled up.
+    pub fn push_line(&mut self, id: Id, s: &str, max: usize) { let Kind::List { items, vis, sel, rows, top, .. } = &mut self.node(id).kind else { panic!("gui: {id:?} is not a list") }; let end = *top + *rows >= vis.len(); for l in s.split('\n') { items.push(Row { text: l.into(), depth: 0, open: true }); sel.push(false); } let k = items.len().saturating_sub(max); items.drain(..k); sel.drain(..k); *vis = (0..items.len()).collect(); *top = if end { vis.len().saturating_sub(*rows) } else { top.saturating_sub(k) }; self.mark_dirty(id); }
+    /// Table with columns (name, width in characters, editable). Fill it with [`Gui::fill_table`]. Drag a column border to resize; a click on a header gives `Ev::Sort`; ctrl and shift select several rows.
+    pub fn table(&mut self, p: Id, cols: &[(&str, usize, bool)], rows: usize) -> Id { self.push(Some(p), Kind::Table { cols: cols.iter().map(|c| Column { name: c.0.into(), chars: c.1, edit: c.2 }).collect(), cells: vec![String::new(); cols.len() * rows], rows, top: 0, n: 0, sel: None, more: BTreeSet::new(), sort: None }, Cache::Inherit) }
     /// Free drawing area (plots, 2D editors). Fill it with [`Gui::paint`].
     pub fn canvas(&mut self, p: Id, h: i32) -> Id { self.push(Some(p), Kind::Canvas { h, list: DrawList::new(), world: None }, Cache::Geom) }
     /// Canvas for a drawing in its own coordinates: diagrams, maps, 2D editors. `view` = left, bottom, right, top (bottom > top if y points down). Record the
@@ -184,13 +204,23 @@ impl Gui {
     pub fn checked(&self, id: Id) -> bool { self.get(id).value != 0. }
     /// Selected option, row of a table, or first selected row of a list.
     pub fn selected(&self, id: Id) -> Option<usize> { match &self.nodes[id.0 as usize].kind { Kind::Choice { sel, .. } | Kind::Tabs { sel, .. } => Some(*sel), Kind::Table { sel, .. } => *sel, Kind::List { sel, .. } => sel.iter().position(|&x| x), _ => panic!("gui: {id:?} has no selection") } }
-    pub fn is_selected(&self, id: Id, i: usize) -> bool { match &self.nodes[id.0 as usize].kind { Kind::List { sel, .. } => sel[i], _ => self.selected(id) == Some(i) } }
+    pub fn is_selected(&self, id: Id, i: usize) -> bool { match &self.nodes[id.0 as usize].kind { Kind::List { sel, .. } => sel[i], Kind::Table { more, .. } => more.contains(&i), _ => self.selected(id) == Some(i) } }
+    /// All selected rows of a table or list, ascending.
+    pub fn selection(&self, id: Id) -> Vec<usize> { match &self.nodes[id.0 as usize].kind { Kind::List { sel, .. } => (0..sel.len()).filter(|&i| sel[i]).collect(), Kind::Table { more, .. } => more.iter().copied().collect(), _ => panic!("gui: {id:?} is not a list or table") } }
+    /// Put the selected rows of a table on the clipboard, columns separated by tabs; `cell` as in `fill_table`.
+    pub fn copy_rows(&self, id: Id, mut cell: impl FnMut(usize, usize, &mut String)) { let Kind::Table { cols, more, .. } = &self.nodes[id.0 as usize].kind else { panic!("gui: {id:?} is not a table") }; let mut s = String::new(); for &r in more { for c in 0..cols.len() { if c > 0 { s.push('\t'); } cell(r, c, &mut s); } s.push('\n'); } sys::set_clipboard(&s); }
+    /// Tie a widget to a variable: a change by the user goes into `v` (returns true), otherwise the widget shows `v`. Call it every frame for as many
+    /// parameters as you like; nothing is rebuilt unless a shown value changes. For f64, f32, i32, usize, bool, String; usize also for `choice`.
+    pub fn sync<T: Val>(&mut self, id: Id, v: &mut T) -> bool { let t = std::mem::take(&mut self.node(id).touched); if t { *v = T::get(self, id); } else { v.put(self, id); } t }
     /// Set the number. Rebuilds only if the displayed value changes, so it may be called every frame.
     pub fn set_value(&mut self, id: Id, v: f64) { let i = self.get(id); if i.value == v { return; } let same = !i.is(SLIDER | CHECK) && Item { value: v, ..i.clone() }.show() == i.show(); let Kind::Item(i) = &mut self.node(id).kind else { unreachable!() }; i.value = v; if !same { self.mark_dirty(id); } }
     pub fn set_label(&mut self, id: Id, s: &str) { if self.get(id).label != s { self.edit_item(id, |i| { i.label.clear(); i.label.push_str(s) }); } }
     pub fn set_text(&mut self, id: Id, s: &str) { if self.get(id).text != s { self.edit_item(id, |i| i.text = s.into()); } }
     /// Select a table or list row and scroll it into view.
-    pub fn select(&mut self, id: Id, i: usize) { if matches!(self.node(id).kind, Kind::Tabs { .. }) { return self.open_tab(id.0, i); } match &mut self.node(id).kind { Kind::Choice { sel, items, .. } => { assert!(i < items.len(), "gui: select {i} of {}", items.len()); *sel = i } Kind::List { sel, multi, rows, top, .. } => { if !*multi { sel.fill(false) } sel[i] = true; *top = show_row(*top, *rows, i) } Kind::Table { sel, n, rows, top, .. } => { assert!(i < *n, "gui: select row {i} of {n}"); *sel = Some(i); *top = show_row(*top, *rows, i) } _ => panic!("gui: {id:?} has no selection") } self.mark_dirty(id); }
+    pub fn select(&mut self, id: Id, i: usize) { if matches!(self.node(id).kind, Kind::Tabs { .. }) { return self.open_tab(id.0, i); } match &mut self.node(id).kind { Kind::Choice { sel, items, .. } => { assert!(i < items.len(), "gui: select {i} of {}", items.len()); *sel = i } Kind::List { .. } => return self.pick(id.0, i, false), Kind::Table { sel, n, rows, top, more, .. } => { assert!(i < *n, "gui: select row {i} of {n}"); *sel = Some(i); more.clear(); more.insert(i); *top = show_row(*top, *rows, i) } _ => panic!("gui: {id:?} has no selection") } self.mark_dirty(id); }
+    /// Select item `i` of a list, opening the branches above it and scrolling to it.
+    fn pick(&mut self, n: u32, i: usize, toggle: bool) { let Kind::List { items, sel, multi, .. } = &mut self.nodes[n as usize].kind else { unreachable!() }; assert!(i < items.len(), "gui: select {i} of {}", items.len()); let on = !toggle || !*multi || !sel[i]; if !*multi { sel.fill(false); } sel[i] = on; let mut d = items[i].depth; let mut opened = false; for r in items[..i].iter_mut().rev() { if r.depth < d { d = r.depth; opened |= !r.open; r.open = true; } }
+        if opened { self.unfold(n); } let Kind::List { vis, rows, top, .. } = &mut self.nodes[n as usize].kind else { unreachable!() }; *top = show_row(*top, *rows, vis.binary_search(&i).unwrap()); self.mark_dirty(Id(n)); }
     fn open_tab(&mut self, n: u32, i: usize) { let Kind::Tabs { names, sel } = &mut self.nodes[n as usize].kind else { unreachable!() }; assert!(i < names.len(), "gui: select tab {i} of {}", names.len()); *sel = i; for k in 0..self.nodes[n as usize].kids.len() { let c = self.nodes[n as usize].kids[k]; self.nodes[c as usize].visible = k == i; } self.mark_dirty(Id(n)); self.relayout = true; }
     pub fn show(&mut self, id: Id, on: bool) { if self.node(id).visible != on { self.node(id).visible = on; self.relayout = true; self.owner_dirty(id.0); } }
     pub fn set_open(&mut self, id: Id, on: bool) { match &mut self.node(id).kind { Kind::Group { open, .. } => *open = on, _ => panic!("gui: {id:?} is not a group") } self.mark_dirty(id); self.relayout = true; }
@@ -200,8 +230,8 @@ impl Gui {
     /// Give a table its data: `cell(row, col, out)` is called only for the visible rows, so call this every frame and a table of any
     /// length costs the same. Rebuilds only if a visible cell changed.
     pub fn fill_table(&mut self, id: Id, nrow: usize, mut cell: impl FnMut(usize, usize, &mut String)) {
-        let mut buf = String::new(); let mut changed = false; let Kind::Table { cols, cells, rows, top, n, sel } = &mut self.node(id).kind else { panic!("gui: {id:?} is not a table") };
-        if *n != nrow { *n = nrow; changed = true; if sel.is_some_and(|s| s >= nrow) { *sel = None; } } let t = (*top).min(nrow.saturating_sub(*rows)); changed |= t != *top; *top = t; let nc = cols.len();
+        let mut buf = String::new(); let mut changed = false; let Kind::Table { cols, cells, rows, top, n, sel, more, .. } = &mut self.node(id).kind else { panic!("gui: {id:?} is not a table") };
+        if *n != nrow { *n = nrow; changed = true; if sel.is_some_and(|s| s >= nrow) { *sel = None; } more.split_off(&nrow); } let t = (*top).min(nrow.saturating_sub(*rows)); changed |= t != *top; *top = t; let nc = cols.len();
         for r in 0..*rows { for c in 0..nc { buf.clear(); if t + r < nrow { cell(t + r, c, &mut buf); } if cells[r * nc + c] != buf { cells[r * nc + c].clone_from(&buf); changed = true; } } }
         if changed { self.mark_dirty(id); }
     }
@@ -296,11 +326,12 @@ impl Gui {
                     if i.is(TEXT) { d.text_max(tx(2), dy, CH, tc, &i.label, nl as usize); d.text_max(tx(f0 + 3), dy, CH, col, &s, chars(w - f0 - 4)); } else { d.text_max(tx(w - 3 - ns * C), dy, CH, col, &s, ns as usize); d.text_max(tx(3), dy, CH, tc, &i.label, chars(w - 6 - (ns + 1) * C)); } }
                 else { d.text_max(tx(2), dy, CH, tc, &i.label, chars(w - 2)); } }
             Kind::Tabs { names, sel } => { let m = names.len() as i32; for (i, s) in names.iter().enumerate() { let (a, b) = (i as i32 * w / m, (i as i32 + 1) * w / m - 1); let on = i == *sel; d.rect(tx(a), fy, (b - a) as f32, fh.min(ROW as f32), if on { t.title } else { t.field }); let ns = s.chars().count() as i32; d.text_max(tx(a + (b - a - ns * C).max(0) / 2), fy + 1., CH, if on { t.text } else { t.hover }, s, chars(b - a)); } d.rect(fx, fy + ROW as f32, fw, 1., t.title); }
-            Kind::Choice { label, items, sel } => { let nl = label.chars().count() as i32; let f0 = if nl > 0 { (nl + 1) * C + 2 } else { 0 }; d.text(tx(2), fy + 1., CH, t.text, label); d.rect(tx(f0), fy, (w - f0) as f32, fh, t.item); d.text_max(tx(f0 + 3), fy + 1., CH, t.text, &items[*sel], chars(w - f0 - 3 - 2 * C)); d.text(tx(w - C - 3), fy + 1., CH, t.hover, "v"); }
-            Kind::List { items, sel, rows, top, .. } => { d.rect(fx, fy, fw, fh, t.field); let bar = items.len() > *rows; for r in 0..*rows { let i = top + r; if i >= items.len() { break; } let yy = fy + 1. + (r as i32 * LINE) as f32; if sel[i] { d.rect(fx, yy, fw, LINE as f32, t.on); } d.text_max(tx(3), yy, CH, t.text, &items[i], chars(w - 3 - if bar { BAR } else { 0 })); } if bar { let (bh, by) = thumb(*rows as i32, items.len() as i32, *top as i32, h); d.rect(tx(w - BAR), fy + by as f32, BAR as f32, bh as f32, t.line); } }
-            Kind::Table { cols, cells, rows, top, n: nr, sel } => { d.rect(fx, fy, fw, fh, t.field); d.rect(fx, fy, fw, LINE as f32, t.title); let nc = cols.len(); let mut cx = 3;
-                if let Some(s) = sel { if (*top..top + rows).contains(s) { d.rect(fx, fy + ((s - top + 1) as i32 * LINE) as f32, fw, LINE as f32, t.on); } }
-                for (c, k) in cols.iter().enumerate() { let m = k.chars.min(chars(w - cx)); d.text_max(tx(cx), fy, CH, t.text, &k.name, m);
+            Kind::Choice { label, menu: true, .. } => { d.rect(fx, fy, fw, fh, t.item); d.text_max(tx(4), fy + 1., CH, t.text, label, chars(w - 4)); }
+            Kind::Choice { label, items, sel, .. } => { let nl = label.chars().count() as i32; let f0 = if nl > 0 { (nl + 1) * C + 2 } else { 0 }; d.text(tx(2), fy + 1., CH, t.text, label); d.rect(tx(f0), fy, (w - f0) as f32, fh, t.item); d.text_max(tx(f0 + 3), fy + 1., CH, t.text, &items[*sel], chars(w - f0 - 3 - 2 * C)); d.text(tx(w - C - 3), fy + 1., CH, t.hover, "v"); }
+            Kind::List { items, vis, sel, rows, top, .. } => { d.rect(fx, fy, fw, fh, t.field); let bar = vis.len() > *rows; let tree = items.iter().any(|r| r.depth > 0); for r in 0..*rows { if top + r >= vis.len() { break; } let i = vis[top + r]; let yy = fy + 1. + (r as i32 * LINE) as f32; if sel[i] { d.rect(fx, yy, fw, LINE as f32, t.on); } let x0 = 3 + if tree { (items[i].depth as i32 * 2 + 2) * C } else { 0 }; if tree && branch(items, i) { d.text(tx(x0 - 2 * C), yy, CH, t.hover, if items[i].open { "-" } else { "+" }); } d.text_max(tx(x0), yy, CH, t.text, &items[i].text, chars(w - x0 - if bar { BAR } else { 0 })); } if bar { let (bh, by) = thumb(*rows as i32, vis.len() as i32, *top as i32, h); d.rect(tx(w - BAR), fy + by as f32, BAR as f32, bh as f32, t.line); } }
+            Kind::Table { cols, cells, rows, top, n: nr, more, sort, .. } => { d.rect(fx, fy, fw, fh, t.field); d.rect(fx, fy, fw, LINE as f32, t.title); let nc = cols.len(); let mut cx = 3;
+                for s in more.range(*top..top + rows) { { d.rect(fx, fy + ((s - top + 1) as i32 * LINE) as f32, fw, LINE as f32, t.on); } }
+                for (c, k) in cols.iter().enumerate() { let m = k.chars.min(chars(w - cx)); d.text_max(tx(cx), fy, CH, t.text, &k.name, m); if let Some((_, down)) = sort.filter(|s| s.0 == c) { d.text_max(tx(cx + (m as i32 - 1).max(0) * C), fy, CH, t.hover, if down { "v" } else { "^" }, m); }
                     for r in 0..*rows { let yy = fy + ((r as i32 + 1) * LINE) as f32; let e = ed.filter(|e| e.cell == Some((top + r, c))); if let Some(e) = e { d.rect(tx(cx - 1), yy, (m as i32 * C) as f32, LINE as f32, if e.bad { t.error } else { t.bg }); } d.text_max(tx(cx), yy, CH, t.text, e.map_or(cells[r * nc + c].as_str(), |e| e.visible(k.chars)), m); }
                     cx += (k.chars as i32 + 1) * C; if c + 1 < nc && cx < w { d.rect(tx(cx - 5), fy, 1., fh, t.line); } }
                 if nr > rows { let (bh, by) = thumb(*rows as i32, *nr as i32, *top as i32, h - LINE); d.rect(tx(w - BAR), fy + (LINE + by) as f32, BAR as f32, bh as f32, t.line); } }
@@ -346,10 +377,10 @@ impl Gui {
         if let (Some(n), Grab::None | Grab::Press(_)) = (self.hover, self.grab) { if self.shown(n) { let o = self.origin(n); let r = self.nodes[n as usize].r; let k = d.prims.len(); d.frame(o[0] as f32, o[1] as f32, r[2] as f32, r[3] as f32, 1., t.hover); self.overlay_px(d, k, n); } }
         if let Some(n) = self.at(self.mouse[0], self.mouse[1]).filter(|_| self.popup.is_none()) { if let Kind::Canvas { world: Some(w), .. } = &self.nodes[n as usize].kind { let q = self.inner_rect(n, w); let o = self.origin(n); if w.axes && inside(q, self.mouse[0] as i32 - o[0], self.mouse[1] as i32 - o[1]) { let v = self.seen(n, w); let p = self.in_canvas(n, self.mouse[0], self.mouse[1]); let f = |k: usize| tick_text(p[k], ((v[k + 2] - v[k]) / 500.).abs(), w.log[k]); let s = format!("{}, {}", f(0), f(1)); let k = d.prims.len(); let l = s.len() as f32 * CH + 6.; let (x, y) = ((o[0] + q[2]) as f32 - l - 2., (o[1] + q[1] + 2) as f32); d.rect(x, y, l, LINE as f32, 0xC0000000); d.text(x + 3., y, CH, t.text, &s); self.overlay_px(d, k, n); } } }
         if let Some(e) = &self.edit { let k = d.prims.len(); let [x, y, m] = self.edit_x(e); let see = |i: usize| i.clamp(e.off, e.off + m as usize) - e.off; let (a, b) = (see(e.cur.min(e.anchor)), see(e.cur.max(e.anchor))); if b > a { d.rect((x + a as i32 * C) as f32, y as f32, ((b - a) as i32 * C) as f32, LINE as f32, 0x604C7FB8); } d.rect((x + see(e.cur) as i32 * C) as f32 - 1., y as f32, 2., LINE as f32, t.hover); self.overlay_px(d, k, e.n); }
-        if let (Some(n), Grab::None, None, None) = (self.tip.filter(|&n| self.shown(n)), self.grab, self.popup, &self.edit) { let k = d.prims.len(); let a = &self.nodes[n as usize]; let o = self.origin(n); let m = a.tip.lines().map(|l| l.chars().count()).max().unwrap_or(0) as i32; let (w, h) = (m * C + 8, a.tip.lines().count() as i32 * LINE + 4); // below the node, or above it at the bottom of the screen
+        if let (Some(n), Grab::None, None, None) = (self.tip.filter(|&n| self.shown(n)), self.grab, &self.popup, &self.edit) { let k = d.prims.len(); let a = &self.nodes[n as usize]; let o = self.origin(n); let m = a.tip.lines().map(|l| l.chars().count()).max().unwrap_or(0) as i32; let (w, h) = (m * C + 8, a.tip.lines().count() as i32 * LINE + 4); // below the node, or above it at the bottom of the screen
             let y = if o[1] + a.r[3] + 2 + h <= self.size[1] { o[1] + a.r[3] + 2 } else { (o[1] - h - 2).max(0) }; let x = (o[0] + 8).min(self.size[0] - w).max(0); d.rect((x - 1) as f32, (y - 1) as f32, (w + 2) as f32, (h + 2) as f32, t.line); d.rect(x as f32, y as f32, w as f32, h as f32, t.field); for (i, l) in a.tip.lines().enumerate() { d.text((x + 4) as f32, (y + 2 + i as i32 * LINE) as f32, CH, t.text, l); } self.overlay_px(d, k, n); }
-        if let Some((n, hov)) = self.popup { let Kind::Choice { items, sel, .. } = &self.nodes[n as usize].kind else { unreachable!() }; let k = d.prims.len(); let [x, y, w, h] = self.popup_rect(n); d.rect((x - 1) as f32, (y - 1) as f32, (w + 2) as f32, (h + 2) as f32, t.hover); d.rect(x as f32, y as f32, w as f32, h as f32, t.item);
-            for (i, s) in items.iter().enumerate() { let yy = (y + i as i32 * ROW) as f32; if Some(i) == hov { d.rect(x as f32, yy, w as f32, ROW as f32, t.on); } d.text_max((x + 3) as f32, yy + 1., CH, if i == *sel { t.hover } else { t.text }, s, ((w - 3) / C) as usize); } self.overlay_px(d, k, n); }
+        if let Some(p) = &self.popup { let k = d.prims.len(); let [x, y, w, h] = self.popup_rect(p); d.rect((x - 1) as f32, (y - 1) as f32, (w + 2) as f32, (h + 2) as f32, t.hover); d.rect(x as f32, y as f32, w as f32, h as f32, t.item);
+            for (i, s) in p.items.iter().enumerate() { let yy = (y + i as i32 * ROW) as f32; if s == "-" { d.rect(x as f32, yy + 8., w as f32, 1., t.line); continue; } if Some(i) == p.hover { d.rect(x as f32, yy, w as f32, ROW as f32, t.on); } d.text_max((x + 3) as f32, yy + 1., CH, if Some(i) == p.sel { t.hover } else { t.text }, s, ((w - 3) / C) as usize); } self.overlay_px(d, k, p.n); }
     }
     fn debug_overlay(&mut self, d: &mut DrawList) {
         for n in 0..self.nodes.len() { let (o, s) = (self.px_origin(n as u32), self.px_size(n as u32)); let shown = self.shown(n as u32); let a = &mut self.nodes[n]; let c = match a.cache { Cache::Inherit => continue, Cache::Geom => 0xFF40E060, Cache::Image => 0xFF50A0FF, Cache::Live => 0xFFFF5040 }; let Some(u) = &mut a.unit else { continue }; if !shown { continue; }
@@ -369,28 +400,31 @@ impl Gui {
     fn drag_edge(&mut self, i: usize, x: f32, y: f32) { let d = &self.docks[i]; let [a, b, w, h] = self.nodes[d.n as usize].r; let (x, y) = (x as i32, y as i32); let (s, max) = match d.side { Side::Left => (x - a, w + self.free[2]), Side::Right => (a + w - x, w + self.free[2]), Side::Top => (y - b, h + self.free[3]), Side::Bottom => (b + h - y, h + self.free[3]) }; let s = s.min(max - 2 * ROW).max(DOCK_MIN); if s != d.size { self.docks[i].size = s; self.relayout = true; } }
     /// Is this pixel over the GUI?
     pub fn covers(&self, x: f32, y: f32) -> bool { let (x, y) = (x / self.scale, y / self.scale); self.popup.is_some() || self.at(x, y).is_some() || self.edge_at(x, y).is_some() }
-    fn popup_rect(&self, n: u32) -> [i32; 4] { let Kind::Choice { items, label, .. } = &self.nodes[n as usize].kind else { unreachable!() }; let o = self.origin(n); let r = self.nodes[n as usize].r; let nl = label.chars().count() as i32; let f0 = if nl > 0 { (nl + 1) * C + 2 } else { 0 }; let h = items.len() as i32 * ROW; let below = o[1] + ROW; [o[0] + f0, if below + h > self.size[1] && o[1] >= h { o[1] - h } else { below }, r[2] - f0, h] }
+    fn popup_rect(&self, p: &Popup) -> [i32; 4] { let h = p.items.len() as i32 * ROW; let m = p.items.iter().map(|s| s.chars().count()).max().unwrap_or(0) as i32 * C + 8;
+        let (x, w, below, above) = match (p.at, &self.nodes[p.n as usize].kind) { (Some(q), _) => (q[0], m, q[1], q[1]), (None, Kind::Choice { label, menu, .. }) => { let o = self.origin(p.n); let w = self.nodes[p.n as usize].r[2]; let nl = label.chars().count() as i32; let f0 = if nl > 0 && !*menu { (nl + 1) * C + 2 } else { 0 }; (o[0] + f0, if *menu { m.max(w) } else { w - f0 }, o[1] + ROW, o[1]) } _ => unreachable!() };
+        [x.min(self.size[0] - w).max(0), if below + h > self.size[1] && above >= h { above - h } else { below }, w, h] }
     /// Screen x of the first character of the edited text, y, and the number of characters that fit.
     fn edit_x(&self, e: &Edit) -> [i32; 3] { let o = self.origin(e.n); let r = self.nodes[e.n as usize].r; match (&self.nodes[e.n as usize].kind, e.cell) {
         (Kind::Item(i), _) if i.is(TEXT) => { let nl = i.label.chars().count() as i32; let f0 = if nl > 0 { (nl + 1) * C + 2 } else { 0 }; [o[0] + f0 + 3, o[1] + 1, (r[2] - f0 - 4) / C] }
         (Kind::Item(_), _) => { let m = (r[2] - 6) / C; [o[0] + r[2] - 3 - (e.buf.len() as i32).min(m) * C, o[1] + 1, m] }
         (Kind::Table { cols, top, .. }, Some((row, col))) => { let cx: i32 = 3 + cols[..col].iter().map(|c| (c.chars as i32 + 1) * C).sum::<i32>(); [o[0] + cx, o[1] + (row as i32 - *top as i32 + 1) * LINE, cols[col].chars as i32] }
         _ => unreachable!("text editing on a node without text") } }
-    fn begin_edit(&mut self, n: u32, cell: Option<(usize, usize)>) { let buf: String = match (&self.nodes[n as usize].kind, cell) { (Kind::Item(i), _) => i.show(), (Kind::Table { cells, cols, top, .. }, Some((r, c))) => cells[(r - top) * cols.len() + c].clone(), _ => unreachable!() }; let buf: String = buf.chars().map(|c| if c.is_ascii() { c } else { '?' }).collect(); self.edit = Some(Edit { n, cell, cur: buf.len(), anchor: 0, off: 0, buf, bad: false }); self.touch(); }
+    fn begin_edit(&mut self, n: u32, cell: Option<(usize, usize)>) { let buf: String = match (&self.nodes[n as usize].kind, cell) { (Kind::Item(i), _) => i.show(), (Kind::Table { cells, cols, top, .. }, Some((r, c))) => cells[(r - top) * cols.len() + c].clone(), _ => unreachable!() }; let buf: String = buf.chars().map(|c| if c.is_ascii() { c } else { '?' }).collect(); self.edit = Some(Edit { n, cell, cur: buf.len(), anchor: 0, off: 0, buf, bad: false, hist: usize::MAX }); self.touch(); }
     /// Finish typing. An unreadable or out-of-range number stays open and turns red; it is never silently replaced.
     fn commit(&mut self) -> bool {
         let Some(mut e) = self.edit.take() else { return true }; let id = Id(e.n); self.mark_dirty(id);
-        let ev = match &mut self.nodes[e.n as usize].kind { Kind::Item(i) if i.is(TEXT) => { if i.text == e.buf { return true; } i.text.clone_from(&e.buf); Ev::Text(id, e.buf) }
+        let ev = match &mut self.nodes[e.n as usize].kind { Kind::Item(i) if i.is(PROMPT) => return true, // a command runs only with Enter
+            Kind::Item(i) if i.is(TEXT) => { if i.text == e.buf { return true; } i.text.clone_from(&e.buf); Ev::Text(id, e.buf) }
             Kind::Item(i) => match e.buf.trim().parse::<f64>() { Ok(v) if v.is_finite() && v >= i.lo && v <= i.hi && (!i.is(INT) || v.fract() == 0.) => { if v == i.value { return true; } i.value = v; Ev::Value(id, v) } _ => { e.bad = true; self.edit = Some(e); return false; } },
             Kind::Table { .. } => { let (row, col) = e.cell.unwrap(); Ev::Cell { id, row, col, text: e.buf } } _ => unreachable!() };
-        self.events.push(ev); true
+        self.nodes[id.0 as usize].touched = true; self.events.push(ev); true
     }
     fn cancel(&mut self) { if let Some(e) = self.edit.take() { self.mark_dirty(Id(e.n)); } }
-    fn change(&mut self, n: u32, v: f64) { let Kind::Item(i) = &mut self.nodes[n as usize].kind else { unreachable!() }; let v = if i.is(INT) { v.round() } else { v }.clamp(i.lo, i.hi); if v != i.value { i.value = v; self.events.push(Ev::Value(Id(n), v)); self.mark_dirty(Id(n)); } } // the mouse may leave the slider: its range is the limit
+    fn change(&mut self, n: u32, v: f64) { let Kind::Item(i) = &mut self.nodes[n as usize].kind else { unreachable!() }; let v = if i.is(INT) { v.round() } else { v }.clamp(i.lo, i.hi); if v != i.value { i.value = v; self.nodes[n as usize].touched = true; self.events.push(Ev::Value(Id(n), v)); self.mark_dirty(Id(n)); } } // the mouse may leave the slider: its range is the limit
     fn slide(&mut self, n: u32, x: f32) { let o = self.origin(n)[0] as f32; let w = self.nodes[n as usize].r[2] as f32; let Kind::Item(i) = &self.nodes[n as usize].kind else { unreachable!() }; let v = i.lo + (i.hi - i.lo) * ((x - o) / w).clamp(0., 1.) as f64; self.change(n, v); }
-    fn scroll_by(&mut self, n: u32, d: i32) { match &mut self.nodes[n as usize].kind { Kind::List { top, items, rows, .. } => { let t = (*top as i32 + d).clamp(0, items.len().saturating_sub(*rows) as i32) as usize; if t == *top { return; } *top = t; } Kind::Table { top, n: nr, rows, .. } => { let t = (*top as i32 + d).clamp(0, nr.saturating_sub(*rows) as i32) as usize; if t == *top { return; } *top = t; }
+    fn scroll_by(&mut self, n: u32, d: i32) { match &mut self.nodes[n as usize].kind { Kind::List { top, vis, rows, .. } => { let t = (*top as i32 + d).clamp(0, vis.len().saturating_sub(*rows) as i32) as usize; if t == *top { return; } *top = t; } Kind::Table { top, n: nr, rows, .. } => { let t = (*top as i32 + d).clamp(0, nr.saturating_sub(*rows) as i32) as usize; if t == *top { return; } *top = t; }
         Kind::Scroll { .. } => { let h = self.nodes[n as usize].r[3]; let c = self.nodes[n as usize].kids[0]; let r = &mut self.nodes[c as usize].r; let y = (r[1] - d * ROW).clamp((h - r[3]).min(0), 0); if y == r[1] { return; } r[1] = y; self.stale_above(c); } _ => return } self.mark_dirty(Id(n)); }
-    fn drag_bar(&mut self, n: u32, y: f32) { let y = y as i32 - self.origin(n)[1]; let [_, _, _, h] = self.nodes[n as usize].r; let (cur, want) = match &self.nodes[n as usize].kind { Kind::List { items, rows, top, .. } => (*top as i32, (y * items.len() as i32) / h - *rows as i32 / 2), Kind::Table { n: nr, rows, top, .. } => (*top as i32, ((y - LINE) as i64 * *nr as i64 / (h - LINE) as i64) as i32 - *rows as i32 / 2), Kind::Scroll { .. } => { let c = &self.nodes[self.nodes[n as usize].kids[0] as usize].r; (-c[1] / ROW, (y * c[3] / h - h / 2) / ROW) } _ => return }; self.scroll_by(n, want - cur); }
+    fn drag_bar(&mut self, n: u32, y: f32) { let y = y as i32 - self.origin(n)[1]; let [_, _, _, h] = self.nodes[n as usize].r; let (cur, want) = match &self.nodes[n as usize].kind { Kind::List { vis, rows, top, .. } => (*top as i32, (y * vis.len() as i32) / h - *rows as i32 / 2), Kind::Table { n: nr, rows, top, .. } => (*top as i32, ((y - LINE) as i64 * *nr as i64 / (h - LINE) as i64) as i32 - *rows as i32 / 2), Kind::Scroll { .. } => { let c = &self.nodes[self.nodes[n as usize].kids[0] as usize].r; (-c[1] / ROW, (y * c[3] / h - h / 2) / ROW) } _ => return }; self.scroll_by(n, want - cur); }
 
     /// Offer an event to the GUI. Returns true if it was used; then the application should ignore it.
     pub fn handle(&mut self, e: &Event) -> bool {
@@ -398,8 +432,9 @@ impl Gui {
         match e {
             Event::Resize(w, h) => { self.resize(*w, *h); self.redraw = true; false }
             Event::MouseMove { x, y, .. } => { let (x, y) = (*x / k, *y / k); self.mouse = [x, y];
-                if let Some((n, h)) = self.popup { let [px, py, w, hh] = self.popup_rect(n); let inside = x as i32 >= px && (x as i32) < px + w && y as i32 >= py && (y as i32) < py + hh; let q = inside.then(|| ((y as i32 - py) / ROW) as usize); if q != h { self.popup = Some((n, q)); self.redraw = true; } return true; }
+                if let Some(p) = &self.popup { let [px, py, w, hh] = self.popup_rect(p); let inside = x as i32 >= px && (x as i32) < px + w && y as i32 >= py && (y as i32) < py + hh; let q = inside.then(|| ((y as i32 - py) / ROW) as usize); if q != p.hover { self.popup.as_mut().unwrap().hover = q; self.redraw = true; } return true; }
                 match self.grab { Grab::Move(n, dx, dy) => { let r = &mut self.nodes[n as usize].r; r[0] = (x - dx) as i32; r[1] = (y - dy) as i32; self.redraw = true; }
+                    Grab::Column(n, c, x0, k) => { let Kind::Table { cols, .. } = &mut self.nodes[n as usize].kind else { unreachable!() }; let m = (k as i32 + ((x - x0) / CH).round() as i32).max(1) as usize; if cols[c].chars != m { cols[c].chars = m; self.mark_dirty(Id(n)); } }
                     Grab::Edge(i) => self.drag_edge(i, x, y),
                     Grab::Pan(n, x0, y0) => { let (a, b) = (self.in_canvas(n, x0, y0), self.in_canvas(n, x, y)); self.move_view(n, |k, v| v + a[k] - b[k]); self.grab = Grab::Pan(n, x, y); }
                     Grab::Point(n) => { let at = self.in_canvas(n, x, y); self.events.push(Ev::Point { id: Id(n), at, what: Press::Move }); }
@@ -431,9 +466,9 @@ impl Gui {
     fn reveal(&mut self, n: u32) { let h = self.nodes[n as usize].r[3]; let (mut k, mut y) = (n, 0); while let Some(p) = self.nodes[k as usize].parent { if matches!(self.nodes[p as usize].kind, Kind::Scroll { .. }) { let see = self.nodes[p as usize].r[3]; let c = self.nodes[k as usize].r[1]; let to = c.min(see - h - y).max(-y); if to != c { self.set_pos(k, self.nodes[k as usize].r[0], to); self.mark_dirty(Id(p)); } } y += self.nodes[k as usize].r[1]; k = p; } }
     fn press(&mut self, button: u8, x: f32, y: f32, clicks: u8) -> bool {
         self.redraw = true;
-        if let Some((n, h)) = self.popup.take() { if let Some(i) = h { let Kind::Choice { sel, .. } = &mut self.nodes[n as usize].kind else { unreachable!() }; if *sel != i { *sel = i; self.events.push(Ev::Select(Id(n), i)); self.mark_dirty(Id(n)); } } return true; }
+        if let Some(p) = self.popup.take() { if let Some(i) = p.hover.filter(|&i| p.items[i] != "-") { let n = p.n; if p.menu { self.events.push(Ev::Menu(Id(n), i)); return true; } let a = &mut self.nodes[n as usize]; let Kind::Choice { sel, .. } = &mut a.kind else { unreachable!() }; if *sel != i { *sel = i; a.touched = true; self.events.push(Ev::Select(Id(n), i)); self.mark_dirty(Id(n)); } } return true; }
         if let (sys::LEFT, Some(i)) = (button, self.edge_at(x, y)) { if !self.commit() { self.cancel(); } self.grab = Grab::Edge(i); self.edge = Some(i); return true; }
-        let Some(n) = self.at(x, y) else { if !self.commit() { self.cancel(); } return false }; // clicking elsewhere drops an unreadable number
+        let Some(n) = self.at(x, y) else { self.focus = None; if !self.commit() { self.cancel(); } return false }; // clicking elsewhere drops an unreadable number
         if let Some(mut e) = self.edit.take() { let hit = e.n == n && { let [x0, y0, m] = self.edit_x(&e); (x0..x0 + m * C).contains(&(x as i32)) && (y0..y0 + LINE).contains(&(y as i32)) }; if hit { e.cur = self.char_at(&e, x); e.anchor = if clicks > 1 { 0 } else { e.cur }; if clicks > 1 { e.cur = e.buf.len(); } self.edit = Some(e); self.touch(); self.grab = Grab::Select; return true; } self.edit = Some(e); if !self.commit() { self.cancel(); } }
         let mut root = n; while let Some(p) = self.nodes[root as usize].parent { root = p; } self.raise(root); let dock = self.dock_of(n).map(|i| self.docks[i].on);
         let o = self.origin(n); let (lx, ly) = (x as i32 - o[0], y as i32 - o[1]); let w = self.nodes[n as usize].r[2]; let left = button == sys::LEFT; let id = Id(n);
@@ -441,7 +476,7 @@ impl Gui {
             Kind::Group { title, open, .. } => { if left { if dock.is_some() && w > 6 * C && ly < ROW && lx >= w - 3 * C { self.set_docked(id, dock == Some(false)); } else if !title.is_empty() && (ly < ROW && (lx < 3 * C || clicks == 2) || dock == Some(true) && !*open) { *open = !*open; self.mark_dirty(id); self.relayout = true; }
                 else if dock == Some(true) { self.grab = Grab::Pull(n, x, y); } else if n == root { let r = self.nodes[root as usize].r; self.grab = Grab::Move(root, x - r[0] as f32, y - r[1] as f32); } } }
             Kind::Item(i) if i.is(READONLY) => {}
-            Kind::Item(i) if i.is(CHECK) => if left { i.value = 1. - i.value; let on = i.value != 0.; self.events.push(Ev::Check(id, on)); self.mark_dirty(id); },
+            Kind::Item(i) if i.is(CHECK) => if left { i.value = 1. - i.value; let on = i.value != 0.; self.nodes[n as usize].touched = true; self.events.push(Ev::Check(id, on)); self.mark_dirty(id); },
             Kind::Item(i) if i.is(BUTTON) => if left { self.grab = Grab::Press(n) },
             Kind::Item(i) if i.is(TEXT) => { self.begin_edit(n, None); self.grab = Grab::Select; if let Some(e) = &mut self.edit { e.off = 0; } if let Some(mut e) = self.edit.take() { e.cur = self.char_at(&e, x); e.anchor = e.cur; self.edit = Some(e); self.touch(); } }
             Kind::Item(i) if i.is(SLIDER | DRAG) => { if !left || clicks == 2 { self.grab = Grab::None; self.begin_edit(n, None); } else if i.is(SLIDER) { self.grab = Grab::Slide(n); self.slide(n, x); } else { self.grab = Grab::Num(n, x, i.value); } }
@@ -449,19 +484,28 @@ impl Gui {
             Kind::Canvas { world: Some(_), .. } if !left => self.grab = Grab::Pan(n, x, y),
             Kind::Canvas { .. } if left => { let at = self.in_canvas(n, x, y); self.events.push(Ev::Point { id, at, what: Press::Down }); self.grab = Grab::Point(n); }
             Kind::Item(_) | Kind::Canvas { .. } | Kind::Picture(_) => {}
-            Kind::Choice { .. } => self.popup = Some((n, None)),
+            Kind::Choice { items, sel, menu, .. } => self.popup = Some(Popup { n, items: items.clone(), at: None, hover: None, sel: (!*menu).then_some(*sel), menu: *menu }),
             Kind::Tabs { names, sel } => if left && ly < ROW { let m = names.len() as i32; let i = (0..m).rfind(|i| i * w / m <= lx).unwrap() as usize; if i != *sel { self.events.push(Ev::Select(id, i)); self.open_tab(n, i); } },
             Kind::Scroll { .. } => if lx >= w - BAR { self.grab = Grab::Bar(n); self.drag_bar(n, y); },
-            Kind::List { items, sel, multi, rows, top } => { let i = *top + ((ly - 1).max(0) / LINE) as usize; if lx >= w - BAR && items.len() > *rows { self.grab = Grab::Bar(n); self.drag_bar(n, y); } else if i < items.len() { let v = !*multi || !sel[i]; if !*multi { sel.fill(false); } sel[i] = v; self.events.push(Ev::Select(id, i)); self.mark_dirty(id); } }
-            Kind::Table { cols, rows, top, n: nr, sel, .. } => { if lx >= w - BAR && *nr > *rows { self.grab = Grab::Bar(n); self.drag_bar(n, y); } else if ly >= LINE { let i = *top + ((ly - LINE) / LINE) as usize; if i < *nr && i < *top + *rows { let mut cx = 3; let mut col = None; for (c, k) in cols.iter().enumerate() { let e = cx + (k.chars as i32 + 1) * C; if lx < e { col = k.edit.then_some(c); break; } cx = e; } if *sel != Some(i) { *sel = Some(i); self.events.push(Ev::Select(id, i)); } self.mark_dirty(id); if let (Some(c), true) = (col, clicks == 2 || !left) { self.begin_edit(n, Some((i, c))); } } } }
+            Kind::List { items, vis, rows, top, .. } => { let i = *top + ((ly - 1).max(0) / LINE) as usize; if lx >= w - BAR && vis.len() > *rows { self.grab = Grab::Bar(n); self.drag_bar(n, y); }
+                else if i < vis.len() { self.focus = Some(n); let i = vis[i]; if branch(items, i) && (clicks == 2 || lx < 3 + (items[i].depth as i32 * 2 + 2) * C) { items[i].open = !items[i].open; self.unfold(n); } else if clicks == 2 && left { self.pick(n, i, false); self.events.push(Ev::Open(id, i)); } else if left || !self.is_selected(id, i) { self.pick(n, i, true); self.events.push(Ev::Select(id, i)); } if !left { self.events.push(Ev::Context(id)); } } }
+            Kind::Table { cols, rows, top, n: nr, sel, more, sort, .. } => { if lx >= w - BAR && *nr > *rows { self.grab = Grab::Bar(n); self.drag_bar(n, y); } else if ly < LINE { let mut cx = 3; for (c, k) in cols.iter().enumerate() { let e = cx + (k.chars as i32 + 1) * C; if (lx - e + 5).abs() <= 3 { self.grab = Grab::Column(n, c, x, k.chars); break; } if lx < e { let down = *sort == Some((c, false)); *sort = Some((c, down)); self.events.push(Ev::Sort { id, col: c, down }); self.mark_dirty(id); break; } cx = e; } } else { self.focus = Some(n); let i = *top + ((ly - LINE) / LINE) as usize; if i < *nr && i < *top + *rows { let mut cx = 3; let mut col = None; for (c, k) in cols.iter().enumerate() { let e = cx + (k.chars as i32 + 1) * C; if lx < e { col = k.edit.then_some(c); break; } cx = e; } if left || !more.contains(&i) { let (ctrl, shift) = (self.mods & key::CTRL != 0, self.mods & key::SHIFT != 0); if !ctrl { more.clear(); } let from = if shift { sel.unwrap_or(i) } else { i }; if ctrl && more.contains(&i) { more.remove(&i); } else { more.extend(from.min(i)..=from.max(i)); } if !shift || sel.is_none() { if *sel != Some(i) { self.events.push(Ev::Select(id, i)); } *sel = Some(i); } } self.mark_dirty(id); if !left { self.events.push(Ev::Context(id)); } if clicks == 2 && left { if let Some(c) = col { self.begin_edit(n, Some((i, c))); } else { self.events.push(Ev::Open(id, i)); } } } } }
         }
         true
     }
+    /// Arrow keys in the list or table clicked last. Left and right close and open branches.
+    fn list_key(&mut self, n: u32, k: i32, mods: u16) -> bool { let id = Id(n); if let (Kind::Table { more, .. }, true) = (&self.nodes[n as usize].kind, k == b'c' as i32 && mods & key::CTRL != 0) { if !more.is_empty() { self.events.push(Ev::Copy(id)); } return true; }
+        let cur = self.selected(id); let (len, page, at) = match &self.nodes[n as usize].kind { Kind::List { vis, rows, multi: false, .. } => (vis.len(), *rows, cur.and_then(|i| vis.binary_search(&i).ok())), Kind::Table { n, rows, .. } => (*n, *rows, cur), _ => return false }; let (Some(at), true) = (at, len > 0) else { return false };
+        if k == key::RETURN || k == key::KP_ENTER { self.events.push(Ev::Open(id, cur.unwrap())); return true; }
+        let to = match k { key::UP => at.saturating_sub(1), key::DOWN => at + 1, key::PAGEUP => at.saturating_sub(page), key::PAGEDOWN => at + page, key::HOME => 0, key::END => len, key::LEFT | key::RIGHT => { let Kind::List { items, vis, .. } = &mut self.nodes[n as usize].kind else { return false }; let i = vis[at]; let open = k == key::RIGHT; if !branch(items, i) || items[i].open == open { return true; } items[i].open = open; self.unfold(n); return true; } _ => return false }.min(len - 1);
+        if to != at { let i = match &self.nodes[n as usize].kind { Kind::List { vis, .. } => vis[to], _ => to }; self.select(id, i); self.events.push(Ev::Select(id, i)); } true }
     fn key(&mut self, k: i32, mods: u16) -> bool {
+        if self.edit.is_none() && self.popup.is_none() { if let Some(n) = self.focus.filter(|&n| self.shown(n)) { return self.list_key(n, k, mods); } }
         if self.popup.is_some() && k == key::ESCAPE { self.popup = None; self.redraw = true; return true; }
         let Some(e) = &mut self.edit else { return false }; let ctrl = mods & key::CTRL != 0; let shift = mods & key::SHIFT != 0; let n = e.buf.len(); let to = |e: &mut Edit, p: usize| { e.cur = p; if !shift { e.anchor = p; } };
         match k {
-            key::RETURN | key::KP_ENTER => { self.commit(); } key::TAB => { let (k, cell) = (e.n, e.cell); if self.commit() && cell.is_none() { self.next_field(k, shift); } } key::ESCAPE => self.cancel(),
+            key::RETURN | key::KP_ENTER => { let n = e.n; match &mut self.nodes[n as usize].kind { Kind::Item(i) if i.is(PROMPT) => if !e.buf.is_empty() { let s = std::mem::take(&mut e.buf); if i.hist.last() != Some(&s) { i.hist.push(s.clone()); } self.events.push(Ev::Text(Id(n), s)); self.begin_edit(n, None); }, _ => { self.commit(); } } }
+            key::UP | key::DOWN => { let Kind::Item(i) = &self.nodes[e.n as usize].kind else { return true }; if i.hist.is_empty() { return true; } let m = i.hist.len(); e.hist = if k == key::UP { e.hist.min(m).saturating_sub(1) } else { e.hist.saturating_add(1).min(m) }; e.buf = i.hist.get(e.hist).cloned().unwrap_or_default(); e.cur = e.buf.len(); e.anchor = e.cur; } key::TAB => { let (k, cell) = (e.n, e.cell); if self.commit() && cell.is_none() { self.next_field(k, shift); } } key::ESCAPE => self.cancel(),
             key::LEFT => { let p = e.cur.saturating_sub(1); to(e, p) } key::RIGHT => { let p = (e.cur + 1).min(n); to(e, p) } key::HOME => to(e, 0), key::END => to(e, n),
             key::BACKSPACE => { if e.cur == e.anchor { e.anchor = e.cur.saturating_sub(1); } e.insert(""); } key::DELETE => { if e.cur == e.anchor { e.anchor = (e.cur + 1).min(n); } e.insert(""); }
             _ if ctrl => match k as u8 { b'a' => { e.anchor = 0; e.cur = n; } b'c' | b'x' => { let (a, b) = (e.cur.min(e.anchor), e.cur.max(e.anchor)); if b > a { sys::set_clipboard(&e.buf[a..b]); if k as u8 == b'x' { e.insert(""); } } } b'v' => { let s = sys::clipboard(); e.insert(&s); } _ => return false },
@@ -481,3 +525,11 @@ fn inside(q: [i32; 4], x: i32, y: i32) -> bool { x >= q[0] && x < q[2] && y >= q
 pub fn ticks(a: f64, b: f64, n: usize, log: bool) -> (f64, f64, usize) { let (lo, hi) = (a.min(b), a.max(b)); let raw = (hi - lo) / n as f64; let p = 10f64.powf(raw.log10().floor()); let mut s = p * [1., 2., 5., 10.].into_iter().find(|m| m * p >= raw * 0.999).unwrap(); if log && s < 1. && hi - lo > 2. { s = 1.; } let first = (lo / s - 1e-9).ceil(); (first, s, ((hi / s + 1e-9).floor() - first + 1.).max(0.) as usize) }
 /// Number with as many digits as the step between ticks needs, at most about 8 characters.
 pub fn tick_text(z: f64, step: f64, log: bool) -> String { if log { let v = 10f64.powf(z); return if z.abs() < 4. && step < 1. { format!("{v:.3}") } else if step >= 1. { format!("1e{z:.0}") } else { format!("{v:.2e}") }; } let m = z.abs().max(step); if m >= 1e6 || step < 1e-5 { let d = (m.log10().floor() - step.log10().floor()).clamp(0., 3.) as usize; return format!("{:.*e}", d, if z.abs() < step * 1e-6 { 0. } else { z }); } let s = format!("{:.*}", (-(step * 1.001).log10().floor()).max(0.) as usize, z); if s.trim_start_matches(['-', '0', '.']).is_empty() { s.trim_start_matches('-').into() } else { s } }
+fn branch(r: &[Row], i: usize) -> bool { r.get(i + 1).is_some_and(|n| n.depth > r[i].depth) }
+/// Types that [`Gui::sync`] can tie to a widget.
+pub trait Val { fn get(g: &Gui, id: Id) -> Self; fn put(&self, g: &mut Gui, id: Id); }
+macro_rules! val { ($($t:ty),*) => { $(impl Val for $t { fn get(g: &Gui, id: Id) -> $t { g.value(id) as $t } fn put(&self, g: &mut Gui, id: Id) { g.set_value(id, *self as f64) } })* } }
+val!(f64, f32, i32);
+impl Val for usize { fn get(g: &Gui, id: Id) -> usize { if let Kind::Item(i) = &g.nodes[id.0 as usize].kind { i.value as usize } else { g.selected(id).expect("nothing selected") } } fn put(&self, g: &mut Gui, id: Id) { if let Kind::Item(_) = &g.nodes[id.0 as usize].kind { g.set_value(id, *self as f64) } else if g.selected(id) != Some(*self) { g.select(id, *self) } } }
+impl Val for bool { fn get(g: &Gui, id: Id) -> bool { g.checked(id) } fn put(&self, g: &mut Gui, id: Id) { g.set_value(id, *self as i32 as f64) } }
+impl Val for String { fn get(g: &Gui, id: Id) -> String { g.get(id).text.clone() } fn put(&self, g: &mut Gui, id: Id) { g.set_text(id, self) } }

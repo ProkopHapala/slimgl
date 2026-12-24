@@ -42,13 +42,13 @@ Covered by `tests/checks.rs` or the examples; awaiting the user's judgement by h
 
 Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 
-- [ ] **Tree view**: scene hierarchy, files (`TreeView`; assembly outliner in `sc_editor/src/assembly_ui.rs`)
-- [ ] **Context menu and menu bar**
-- [ ] **Key bindings** that can be listed and changed (`Commander`, `CommandList`)
-- [ ] **Binding widgets to parameters** without writing an event branch for each (`GUIPanelWatcher`, `BoundGUI`). Design question: must not bring back callbacks or per-frame rebuilding
-- [ ] **Table**: sort by column, resize columns, several selected rows, copy as text
-- [ ] **Console** with history (`Console.h`; `boc_app/src/panels/console.rs`), and a multi-line read-only text view for logs
-- [ ] **File dialog**, built from tree and list; no extra crate
+- [ ] **Tree view** (implemented: a list with depth, `Gui::set_tree`): scene hierarchy, files (`TreeView`; assembly outliner in `sc_editor/src/assembly_ui.rs`)
+- [ ] **Context menu and menu bar** (implemented: `Gui::popup` on `Ev::Context`, `Gui::menu`)
+- [ ] **Key bindings** (implemented: `Keys`) that can be listed and changed (`Commander`, `CommandList`)
+- [ ] **Binding widgets to parameters** (implemented: `gui.sync(widget, &mut variable)`, one line per parameter, no callbacks, no rebuilding) without writing an event branch for each (`GUIPanelWatcher`, `BoundGUI`). Design question: must not bring back callbacks or per-frame rebuilding
+- [ ] **Table** (implemented: `Ev::Sort`, drag borders, ctrl/shift, `copy_rows`): sort by column, resize columns, several selected rows, copy as text
+- [ ] **Console** (implemented: `prompt` + a list with `push_line`; no wrapping of long lines) with history (`Console.h`; `boc_app/src/panels/console.rs`), and a multi-line read-only text view for logs
+- [ ] **File dialog** (implemented: `FileDialog`), built from tree and list; no extra crate
 - [ ] Translucent cached images (premultiplied alpha, DESIGN.md 4.3)
 
 ## Milestone 3: 2D plots and fields
