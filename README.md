@@ -65,6 +65,7 @@ Run from this folder, for example `cargo run --release --example shapes`:
 | `cargo run --release --example browser` | thousands of molecules as thumbnails, filter, larger view (give it a folder of .xyz files) |
 | `cargo run --release --example solids` | curved solids without triangles, ray marching, selecting among 100,000 points with a shape |
 | `cargo run --release --example shapes` | rocket, cartridges, shell, bolt and bevelled box with exact round edges; curved triangles edited by their control points |
+| `cargo run --release --example nurbs` | B-spline and NURBS surfaces without a mesh: drag points, change weights and degrees, glass |
 | `cargo run --release --example editor` | groups with pivots, handles, sliders and formulas typed while it runs, an editable curve, glass, smooth outlines |
 | `cargo run --release --example map` | 16 million heights without triangles, flying over them |
 | `cargo run --release --example world` | islands scattered over 1000 x 1000 km at one height per metre, from above or tilted |

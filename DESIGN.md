@@ -290,6 +290,7 @@ A pixel solves for its own point. Nothing is triangulated and only a few numbers
 | `Solids` | whole ellipsoids, tori, saddles, ... | polynomial of degree 2 or 4 |
 | `Rounds` | a line or an arc turned around an axis | degree 2 (cylinder, cone, sphere, disc) or 4 (torus) |
 | `Patches` | quadratic Bezier triangle | Newton if at most one hit is possible, else degree 4 |
+| `Quads` | B-spline and NURBS surfaces, see 5.7 | Newton in nearly flat pieces |
 
 **Limited tilt.** The height under the ray minus the height of the ray falls steadily as long as the ground is less steep than the ray, so there is exactly one solution and no search is needed. `Map::tilt(camera)` returns the steepest ground divided by the steepness of the ray: below 1 the picture is exact, above 1 hidden parts may show and `relief` is the right tool.
 
@@ -306,28 +307,25 @@ A pixel solves for its own point. Nothing is triangulated and only a few numbers
 2. A root exactly on the common edge may fall just outside 0..1 for both neighbours. The search range is a little wider than the patch.
 3. The GPU places corners to 1/256 pixel, so the rays of two neighbours differ. The margin at the edge is that shift expressed in the parameters of the patch: invisible from the front, larger from the side.
 
-### 5.7 B-spline and NURBS surfaces (deferred, design only)
+### 5.7 B-spline and NURBS surfaces (`Quads`)
 
-**Aim:** smooth surfaces from a grid of control points that may move in every frame. Only the control points are uploaded; no mesh is built on the CPU.
+`spline` turns a grid of control points (degree 1-3 in each direction, any knots, weights) into bicubic Bezier patches, `Quad`. `Quads` halves these until each piece is nearly flat and draws the pieces; no mesh is built.
 
-**Idea of the user:** real patches are mostly nearly flat, so the ray meets them once, rarely twice. Optimize for that. Bisection quickly gives a good box, or a linear estimate of the convex hull, in which Newton finds the point.
+**Idea of the user:** real patches are mostly nearly flat, so the ray meets them once, rarely twice. Optimize for that, and use bisection to get there. This is what works:
 
-**One kind of patch.** Uniform B-splines and NURBS are both turned into Bezier patches by a fixed linear map (knot insertion): a bicubic patch has 16 control points. With weights, the points are `(w x, w y, w z, w)` and nothing else changes. So one shader serves both; the conversion of uniform B-splines can run in the vertex shader from a texture of control points, so moving a point uploads 16 bytes.
+1. **Bisection on the CPU, once per change.** A piece is halved until the directions along u and along v each stay within 14 degrees. For cusps, where this never happens, it stops at 1/64 of the patch.
+2. **Exact pixel rays.** Two planes through the ray come from the position of the pixel alone, not from an interpolated point. Applied to the weighted control points they leave two numbers per point, so weights cost nothing, and neighbouring pieces see exactly the same ray (no. 3 of the seams in 5.6 cannot happen).
+3. **Seen steeply: one hit.** All normals of a piece lie in a known cone. If no ray through its box can be at right angles to one of them, there is at most one hit, and Newton from the middle finds it.
+4. **Seen from the side: up to two hits.** The plane through the ray and the normal cuts the piece along a curve. The height above the ray is taken at five places on it, two parabolas are fitted, and their roots are the starts for Newton.
+5. **Two shaders for the same data.** The vertex shader decides for a whole piece whether 3 applies. The small shader is about 4 times faster than the one that also contains 4, even where 4 is not used, so this halved the time.
 
-**Finding the point.** Take two planes through the ray. Distances of the control points to them give two equations `f(u,v) = g(u,v) = 0`, again Bezier functions, without the third coordinate. This also works with weights.
-1. *Can there be two hits?* The normals of the patch are a Bezier function of degree 5 x 5. If all its control normals are on one side of all rays, there is at most one hit. `patch.rs` uses this test already. Cheaper and slightly weaker: cones around the tangents along u and along v.
-2. *One hit (the usual case).* Start from the flat patch through the corners, then Newton. For nearly flat patches 2-3 steps are expected.
-3. *Otherwise split.* Halve the patch in the longer direction until every piece passes the test. This happens once for all pixels, in the vertex shader or on the CPU, not in every pixel. A piece is an instance with its range of u and v. Only pieces at the silhouette stay undecided; there Newton starts from both ends and the nearer hit wins.
+**What did not work,** so that nobody tries again: Newton from both ends of a piece (bounces between two close hits); more steps, wider margins, larger boxes; walking along u or v (fails in sheared pieces); testing the hull of the control points per pixel (correct, but no faster because the boxes are tight already).
 
-**Where the pixel starts.** Two candidates, to be measured against each other:
-- *A. Box:* a prism around the control points, as in `patch.rs`. Few vertices, but pixels beside the patch are computed in vain, and the start is only the flat estimate.
-- *B. Coarse grid:* the vertex shader draws the patch as a small grid, for example 4 x 4, moved outwards by the largest distance between grid and surface. Interpolated u and v are a very good start, so one Newton step may be enough. Triangles cost about 5 ns each on Intel, so 1000 patches x 32 triangles are roughly 0.2 ms. This is the first one to try.
+**Checked:** 18 kinds of B-splines with uneven knots against the textbook recursion: 2e-6. Sphere and torus against the exact shapes: 4e-6 orthographic, 4e-4 perspective. No holes in 360 views. 32 random, partly crumpled patches: 6 of 135,000 rays wrong. A glass sphere shows two surfaces in 99.8 % of its pixels.
 
-**Limits known beforehand.** A bicubic patch can be met up to 18 times, so there is no polynomial to fall back on, and strongly folded patches depend on the splitting. Transparency in `Layers` needs every hit, not just the nearest, so each piece must have at most one. Trimmed NURBS (holes cut by curves) need an inside test in u, v; a small signed distance texture per patch would do and would reuse the text shader. The seams of 5.6 apply here too.
+**Time** at 640x480 (Intel / NVIDIA GTX 1650): sphere 1.9 / 1.0 ms, sheet of 81 patches 1.2 / 0.7 ms, of 2209 patches 1.4 / 0.6 ms. Changing a surface: 1.5-2.5 us per piece on the CPU. Drawing times on Intel vary by a factor of 2 between runs. Glass costs several times more, because `Layers` draws once per layer.
 
-**Order of work:** (1) one bicubic Bezier patch with method B against a fine reference on the CPU, counting holes over many views as for `Patches`; (2) method A, compare times; (3) the test for one hit and the splitting; (4) B-spline grids from a texture, dragging control points; (5) weights; (6) trimming, only if a program needs it.
-
-**Until then:** `Patch::smooth` makes a smooth-looking body from corners and normals, and `Mesh::uv` draws any parametric surface as triangles.
+**Not done:** trimming (holes cut by curves; an inside test in u, v from a small signed distance texture would reuse the text shader), picking on the CPU, textures. To be added when a program needs them.
 
 ## 6. Existing code to reuse
 
@@ -421,9 +419,9 @@ The font adds 48 KB. Modules a program does not use are left out by the linker. 
 
 | settings | `hello` | `editor` |
 |---|---|---|
-| now (`lto = "thin"`, `opt-level = 3`) | 698 | 851 |
+| before (`lto = "thin"`, `opt-level = 3`) | 698 | 851 |
 | `lto = "fat"`, `panic = "abort"` | 647 | 779 |
-| the same, `opt-level = 2` | 634 | 766 |
+| the same, `opt-level = 2` (used now) | 634 | 766 |
 | the same, `opt-level = "s"` | 581 | 683 |
 | Rust's library linked dynamically | 310 | 457 |
 

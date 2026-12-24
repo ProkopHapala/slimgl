@@ -21,7 +21,8 @@ harness = false
 exclude = ["probes"]
 
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = 2
+lto = "fat"
+panic = "abort"   # the message with the place still appears; size of programs: DESIGN.md section 10
 codegen-units = 1
 strip = true

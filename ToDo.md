@@ -88,7 +88,7 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 - [ ] **Static maps from above and at limited tilt** (implemented: `Map`; `examples/world.rs`): no search along the ray, dense or sparse, tiles may be added and removed at any time
 - [ ] **Quadratic Bezier triangles** (implemented: `Patches`; `examples/shapes.rs`), also through corners with given normals
 - [ ] **Technical shapes** (implemented: `Rounds`, `turned`, `beveled`; `examples/shapes.rs`): flat faces, cylinders, cones, spheres and parts of tori, every corner with its own rounding
-- [ ] **B-spline and NURBS surfaces** met by the ray: design in DESIGN.md 5.7
+- [ ] **B-spline and NURBS surfaces** met by the ray (implemented: `spline`, `Quads`; `examples/nurbs.rs`; DESIGN.md 5.7). Trimming only when a program needs it
 - [ ] **Bounding boxes for picking and selecting** (implemented: `Bvh`). Measured per ray, tree against plain loop: 1000 spheres 0.3 / 2 us, 10,000: 0.4 / 21 us, 200,000: 1.1 / 418 us. Original condition: **only after a measurement** shows that the plain loop is too slow (`common/maps/kBoxes.h`, `FireCore/web/common_js/Buckets.js`)
 
 ## Milestone 5: GPU simulation
@@ -116,7 +116,7 @@ Details in DESIGN.md section 11. Only the user publishes, because a published ve
 
 Measured 2026-12-24, DESIGN.md section 10. Unused modules cost nothing, so there is nothing to remove now.
 
-- [ ] Smaller release settings (`lto = "fat"`, `panic = "abort"`, `opt-level = 2`): 9 % less, no loss of speed seen in `bench`
+- [ ] (implemented) Smaller release settings (`lto = "fat"`, `panic = "abort"`, `opt-level = 2`): 9 % less, no loss of speed seen in `bench`
 - [ ] Print the size of `hello` and `editor` in the checks on GitHub, so that growth is noticed
 
 ## Milestone 7: migrate programs
