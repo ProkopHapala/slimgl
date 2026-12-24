@@ -677,82 +677,60 @@ Measured 2026-12-24 on Intel ADL GT2 (Mesa 23.2.1) and GTX 1650 (driver 530.41, 
 
 Commits inspected: SurfMol 90011de, rusty_space_rocks 03ad149, learn_Rust 5f4da30, blood_of_civilization f2680fe, FireCore 576c17e4, SimpleSimulationEngine 8c5d11a7.
 
-## 13. One player for all demos, written as scripts (Rhai; step 1 done)
+## 13. One player for all demos, described by scripts (Rhai)
 
-**Idea of the user:** 20 examples are 20 programs. Instead, one program, the player, runs demos written as `.rhai` files. Our other projects use Rhai already (SurfMol scenes, `boc_script`, `sc_rhai`), so the language is known here.
+**Idea of the user:** 20 examples are 20 programs. Instead, one program, the player, runs demos written as `.rhai` files. A script is a **description of a world**: it runs once, at the start, creates objects and gives them velocities, trajectories and formulas. Then the engine moves and draws them; no script runs. So the speed of the script does not matter, and scenes as rich as `flight` can be described too.
 
-### 13.1 What it costs
+### 13.1 Three ways to make something happen
 
-Measured with Rhai 1.26, 18 crates, small set of features (`std`, `f32_float`, `only_i32`, `no_custom_syntax`; `unchecked` was on for these numbers, the player leaves it off so that overflow is an error):
+| | When it runs | For |
+|---|---|---|
+| the script itself | once | creating everything |
+| `fn change(s)` (optional) | only when a control was used, a handle dragged, an atom clicked | new geometry from sliders, choices |
+| `fn frame(s, t, dt)` (optional) | every frame | the exception: what the engine cannot do; a demo should not need it |
 
-| | |
-|---|---|
-| size of the program | +1.7 MB (all of `flight`: 0.84 MB) |
-| first build | 24 s; later builds only link, 10 s |
-| compiling a small script | 0.07 ms, instead of about 10 s for an example |
-| 100 calls of the library with formulas | 0.05 ms |
-| array of 1000 atoms, made in the script | 1.1 ms |
-| loop of 100,000 steps | 22 ms, some 100 times slower than Rust |
+`s` holds all variables of the script, because functions in Rhai do not see them.
 
-**Consequence:** the library stays without dependencies. The player is a **separate crate** `player/` in the workspace, and only it depends on Rhai. Whoever uses slimgl does not get Rhai.
-
-### 13.2 Who does what
-
-| | |
-|---|---|
-| script | what exists, where it is, panels, what a slider does, what follows what; up to some 1000 calls per frame |
-| Rust in the player | loops over many things: noise, scattering 400,000 trees, neighbours, simulation steps |
-| GLSL in the script, as text | everything per pixel: materials, ground, clouds, distance functions |
-
-A loop over many elements is a **formula as text** for the whole array, e.g. `field.fill("sin(3*x)*cos(2*y)")`. The parser of `Binds` exists for this already. Otherwise scripts would grow slow loops.
-
-### 13.3 How a script looks
+### 13.2 What the engine does with an object
 
 ```rust
-let gui = panel("Hello", 240);           // runs once: builds the scene
-let size = gui.slider("radius", 0.5, 0.1, 1.0);
+let gui = panel("Hello", 240);
+gui.slider("radius", 0.5, 0.1, 1);
 let mol = graph();
+mol.pos([[-1, 0, 0, 1], [1, 0, 0, 1]]);
 mol.points([[0, 0xE04040], [1, 0x4070E0]]);
-mol.sticks([[0, 1, 0.1, 0x909090]]);
-
-fn frame(s, t, dt) {                     // every frame; s: all variables from above
-    let r = s.size.value;
-    material(0.3, 0, 1);                 // rough, metal, coat; for what is drawn from now on
-    s.mol.pos([[-1, 0, 0, r], [1, 0, 0, r]]);
-    s.mol.draw();                        // camera and GUI: done by the player
-    smooth();                            // soft edges, if wanted
-}
+mol.set("ball", "radius");            // a formula: controls by name, t = time
+mol.velocity = [0.1, 0, 0];           // and so on without the script
 ```
 
-- **State:** functions in Rhai do not see outer variables. The player hands them over as `s`.
-- **Player does:** window, events, camera, GUI, `--shot`, `--frames`. These are the same 20 lines in every example today.
-- **Saving the file reloads it** at once, camera and sliders keep their values.
-- **Errors:** message with file, line and column in the window. If the new text cannot be loaded, the version before keeps running; an error inside `frame` stops the script until the file is saved again. A panic of the library is shown the same way. With `--shot` the program ends with an error. Nothing is swallowed.
-- `player` without a file shows a list of all demos.
+- **Motion:** `velocity`, `gravity` (acceleration in the world), `thrust` (along its own axes), `spin`, `path(points, speed, closed)` with `bank`, `along` (nose follows the velocity), `repeat` (start again after some seconds), `on(other)` (part of another object), `trail`.
+- **Formulas** as text for any number of an object: `x y z rx ry rz ball stick rough metal coat height contours alpha show u0..u31`. Compiled once, `Formula` in `src/bind.rs`; names are `t` and the controls.
+- **Everything per pixel or per cell is GLSL as text:** distance functions, heights of a map, colours of ground and sky, simulations. Heights are computed on the GPU straight into the map.
+- **Moving costs nothing:** an object is drawn by a camera moved the opposite way (as the planes of `flight`). So everything can move, whatever it is made of, and the library does not change.
+- When nothing moves, nothing is drawn.
+
+### 13.3 The player
+
+Window, events, camera (F: fly), GUI, smoothing, `--shot`, `--frames`, list of demos. Saving the script loads it again; camera and controls keep their values, unless the script gives them new ones. Errors appear in the window with their line; if the new text cannot be loaded, the version before keeps running. With `--shot` an error ends the program.
+
+It is a **separate crate**, `player/`, and only it depends on Rhai: whoever uses slimgl does not get it. Rhai 1.26 has 18 crates and adds 1.7 MB and 24 s to the first build; a script compiles in 0.07 ms, a normal example in 10 s.
 
 ### 13.4 Which demos
 
 | | Demos |
 |---|---|
-| good as scripts | `hello`, `shapes`, `solids`, `nurbs`, `plot`, `gui`, `map`, `world`, `molecules`, `shader` |
-| with some loops in Rust | `truss`, `particles`, `forest`, `editor`, `scene`, `browser` |
-| stay in Rust for now | `flight`, `panorama`: thousands of numbers per frame in their own passes; `bench` |
+| scripts | `hello`, `materials`, `motion`, `shapes`, `solids`, `nurbs`, `plot`, `gui`, `map`, `world`, `molecules`, `shader`, `air` |
+| need more in the engine first | `flight`, `panorama`, `forest` (domes, clouds, many copies), `particles`, `truss` (simulation), `scene`, `editor`, `browser` |
+| stays | `bench`; `hello`, which shows how to use the library |
 
-The Rust examples of the first group are removed only when the script gives the same picture. `hello` stays: it shows how to use the library.
+A Rust example is removed only when the script can do all that it does.
 
 ### 13.5 Alternatives
 
-- **All Rust demos in one program**, chosen by name: no dependency, about a day less work, but each change still needs a build and there is nothing to reload.
-- **Lua:** faster loops, but C code, and unknown in our projects.
-- **Own language from `Binds`:** no dependency, but loops, functions and good errors would become a project of their own.
+- **All Rust demos in one program:** no dependency, but nothing can be changed without a build.
+- **Lua:** C code, and unknown in our projects. Rhai is used in SurfMol, `boc_script` and `sc_rhai`.
+- **Plain data (JSON, RON):** enough for simple scenes, but no loops or formulas to place 12 balls in a ring.
 
-Rhai is the choice, because the main gain is changing a scene while it runs.
+### 13.6 Risk
 
-### 13.6 Steps
-
-1. **Done:** `player/` (90 lines) with `hello` and `materials`; list of demos; reloading; errors in the window. Checked: `hello.rhai` gives the same picture as `examples/hello.rs`, 0 pixels different. With simulated mouse and keys: slider and camera keep their values when the file is saved, the player survives both kinds of errors, and uses no processor time while nothing happens. Program 2.7 MB, first build 30 s. These checks were run by hand; they are not in `tests/checks.rs`.
-2. The rest of the first group.
-3. Formulas for arrays; second group.
-4. Then decide on `flight`: probably a small engine of its own (`Dome`, clouds, ground) that a script fills with a world.
-
-**Risk:** the list of functions for scripts grows into a second library to maintain. Rule: a function enters only when a demo needs it, with the same name and order of arguments as in Rust.
+The list of functions for scripts grows into a second library to maintain. Rule: a function enters only when a demo needs it.
