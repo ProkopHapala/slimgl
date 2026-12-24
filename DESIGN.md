@@ -262,7 +262,7 @@ This is **not a new idea for us**: `FireCore/web/common_js/MeshRenderer.js` alre
 | 5 degrees | 27 / 69 / 38 | 15 / 22 / 28 | 1.9 / 5.3 / 11 |
 | 12 degrees | 57 / 105 / 44 | 33 / 42 / 48 | 1.9 / 7.4 / 12 |
 
-With depth, and three pictures around the direction of view, the error hardly grows with the angle: what one picture cannot see behind an edge, another one can. So the first plan (steps of 1-5 degrees, prediction, renewal in strips) is not needed for solid things. **13 x 13 pictures cover all directions once and for all, and serve any number of copies.**
+With depth, and three pictures around the direction of view, the error hardly grows with the angle: what one picture cannot see behind an edge, another one can. So for copies of one thing no renewal is needed at all. (For a whole landscape around the player it is: section 5.10.) **13 x 13 pictures cover all directions once and for all, and serve any number of copies.**
 
 **How it works.**
 1. `render` draws the thing from `n` x `n` directions, the corners of a grid on an octahedron unfolded into a square. Colour and depth go into one texture, and again at 1/2, 1/4 and 1/8 of the size for copies further away.
@@ -280,7 +280,7 @@ With depth, and three pictures around the direction of view, the error hardly gr
 - Very distant copies glitter a little when moving, as direct drawing does: every pixel shows one leaf, not their mean.
 - `Slabs` gains next to nothing here, since the shader is cheap.
 
-**Deferred:** clouds (no single depth: mean depth weighted by opacity, premultiplied colour); one large changing thing, for which only the three pictures around the present direction would be renewed.
+**Deferred:** clouds (no single depth: mean depth weighted by opacity, premultiplied colour).
 
 ### 5.5 Maps larger than the memory of the GPU (deferred)
 
@@ -395,6 +395,45 @@ So 4 slabs are a good start, and scenes where little is hidden should be drawn d
 **Checked:** solids, rounds, patches, spline pieces and a marched ball cutting through each other, 24 views, 1, 4 and 9 slabs, both GPUs and GL 3.3: not one depth differs from drawing at once. At most 4 pixels per view change colour, where two parts have exactly the same depth and the first one drawn wins.
 
 **What did not work:** `depth_greater` (GL_ARB_conservative_depth), the official way to tell the card that the depth only grows: no gain on either card.
+
+### 5.10 The whole distance as a dome of pictures (`Dome`, idea of the user)
+
+**Aim:** everything far away (hills, forests, houses together) is drawn into tiles around the player and renewed little by little, because a slow player hardly changes the view of far things. Turning the head costs nothing: the tiles cover all directions. The sky above is computed, no tile is spent on it.
+
+**Difference to `Far`:** `Far` holds one thing from all sides, for any number of copies, forever. `Dome` holds the whole scene from where the player is, and is renewed. They work together: the trees in the dome are `Far` copies.
+
+**How it works.**
+1. A ring of `around` x `bands` tiles between two elevations. Tiles have four corners, not three as first thought: a picture is a rectangle, and a triangle would leave half of it unused.
+2. Each tile has **two** pictures with depth: one taken behind the player, one ahead on the way. The eye is between them, their weights follow from its place. When it passes the one ahead, the one behind is replaced. Its weight is zero by then, so nothing jumps.
+3. The ray of a pixel is followed texel by texel through both pictures, as in `Far`. Sure hits are mixed. Where both pictures are hidden behind an edge, the background beside the edge is taken; taking the edge itself made round things thicker.
+4. `turn` says how far things at the distance `near` may shift between two pictures (4 degrees). This gives the `step` = `turn * near` of the eye.
+5. A picture is drawn in 4 strips, `budget` strips per frame, into a spare place, and taken into use when it is finished. After a jump further than the margin of the pictures, all visible tiles are drawn at once.
+6. No depth is written: draw sky, dome, then everything nearer than `near`.
+
+**The distance of the nearest thing sets the pace,** so use two domes, one in the other. In `examples/panorama.rs` the outer one (500 m to the horizon, step 35 m, 7 s at 5 m/s) holds nearly everything; the inner one (100-520 m, step 7 m) holds little and is cheap.
+
+**The light must stand still in the world:** `Camera::sun`. The usual light of `shade` moves with the camera, so every picture would have its own.
+
+**Error** (check `domes`: boxes, ellipsoids and hills from 125 m on; walking forward, sideways, back, turning, rising, jumping): 0.5-1.0 % of the pixels clearly wrong, at worst 1.2 %. The true picture shifted by one pixel gives 1.3-1.5 %.
+
+**Time** for every frame, 300,000 trees, 2500 houses, 200,000 triangles of land, 1280x800, median / worst in ms:
+
+| | Intel | NVIDIA GTX 1650 |
+|---|---|---|
+| everything directly (trees are `Far` copies) | 12.2 / 15.9 | 5.8 / 6.5 |
+| dome, standing or looking around | 1.4 / 3.5 | 0.6 / 0.8 |
+| dome, walking 5 m/s | 4.9 / 10.4 | 2.4 / 7.7 |
+| dome, 30 m/s | 15 / 33 | 8 / 17 |
+
+**Limits.**
+- The work grows with speed divided by `near`. At 30 m/s with things 100 m away the dome is slower than drawing directly; a fast player needs a larger `near`.
+- The scene must be cut into pieces which are left out when a strip does not see them (`Camera::sees`). Without that every strip costs as much as a whole view.
+- Things that move are frozen until their tile is renewed. Draw them directly.
+- Memory: 8 bytes per pixel, 265 MB for the two domes of the example. Start: about 0.5 / 0.25 s for all pictures.
+
+**Is it new?** The parts are known: impostors made while the program runs (Schaufler 1996; Sillion 1997, near city in 3D and far city as pictures with depth; Decoret 1999), shells of pictures around the user renewed at different rates (Regan and Pose 1994), pictures renewed over several frames in games and VR. The present combination (tiles of a dome, one picture behind and one ahead on the way, followed by depth) was not found in a short search; that is no proof that it does not exist.
+
+**Deferred:** clouds (no single depth: mean depth weighted by opacity, premultiplied colour).
 
 ## 6. Existing code to reuse
 

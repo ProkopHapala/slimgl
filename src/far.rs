@@ -26,13 +26,13 @@ void main(){ hidden(); Q=(wp-Ce.xyz)/Ce.w; D=dirTo(wp); float b=dot(Q,D), h=b*b-
   o=vec4(s.rgb/s.w,1); setDepth(Ce.xyz+Ce.w*(Q+D*a/s.w)); }";
 
 /// One thing inside a ball, seen from `n` x `n` directions, `size` pixels each, and again at 1/2, 1/4, 1/8 of the size for copies further away. Solid things only.
-pub struct Far { gl: Rc<Gl>, sh: Shader, none: Empty, pic: Target, ball: [f32; 4], size: i32, n: i32 }
+pub struct Far { gl: Rc<Gl>, sh: Shader, none: Empty, pic: Target, ball: [f32; 4], size: i32, n: i32, /** as in `Camera`, before `render`; then copies must not be turned, because the light is in the pictures */ pub sun: Option<V3> }
 impl Far {
     /// `n` = 9: pictures about 22 degrees apart; `size`: as large as the largest copy on the screen. Needs 12 n^2 size^2 bytes.
     #[track_caller] pub fn new(gl: &Rc<Gl>, center: V3, radius: f32, size: i32, n: i32) -> Far { assert!(radius > 0. && size >= 16 && size % 8 == 0 && n >= 3 && n % 2 == 1, "Far: radius {radius}, size {size} (a multiple of 8), n {n} (odd, from 3)"); let mut m = 0; unsafe { gl.glGetIntegerv(0x0D33, &mut m) }; assert!(n * size * 3 / 2 <= m, "Far: {n} pictures of {size} side by side, 1.5 times, do not fit into a {m} wide texture");
-        Far { gl: gl.clone(), sh: Shader::new(gl, &format!("{COM}{V}"), &format!("{COM}{LAYER}{ZOUT}{F}")), none: Empty::new(gl), pic: Target::new(gl, n * size * 3 / 2, n * size, true), ball: [center[0], center[1], center[2], radius], size, n } }
+        Far { gl: gl.clone(), sh: Shader::new(gl, &format!("{COM}{V}"), &format!("{COM}{LAYER}{ZOUT}{F}")), none: Empty::new(gl), pic: Target::new(gl, n * size * 3 / 2, n * size, true), ball: [center[0], center[1], center[2], radius], size, n, sun: None } }
     /// Draw all pictures: `f` draws the thing with the camera it gets, 4 n^2 times. Again whenever the thing changes.
-    pub fn render(&self, mut f: impl FnMut(&Camera)) { let old = self.gl.current_fbo(); self.pic.bind(); self.gl.clear(0xFF000000); let mut c = Camera::new(); c.center = xyz(self.ball); c.target = c.center; c.radius = self.ball[3]; c.zoom = c.radius;
+    pub fn render(&self, mut f: impl FnMut(&Camera)) { let old = self.gl.current_fbo(); self.pic.bind(); self.gl.clear(0xFF000000); let mut c = Camera::new(); c.sun = self.sun; c.center = xyz(self.ball); c.target = c.center; c.radius = self.ball[3]; c.zoom = c.radius;
         for l in 0..4 { let s = self.size >> l; let o = if l == 0 { [0, 0] } else { [self.n * self.size, self.n * (self.size - (self.size >> (l - 1)))] }; for j in 0..self.n { for i in 0..self.n { let [x, y] = [i, j].map(|k| k as f32 / (self.n - 1) as f32 * 2. - 1.); let z = 1. - x.abs() - y.abs(); let sg = |v: f32| if v < 0. { -1. } else { 1. }; let d = unit(if z < 0. { [(1. - y.abs()) * sg(x), (1. - x.abs()) * sg(y), z] } else { [x, y, z] });
             c.look(d, if d[2].abs() < 0.95 { [0., 0., 1.] } else { [0., 1., 0.] }); c.viewport([o[0] + i * s, self.pic.h - o[1] - (j + 1) * s, s, s]); f(&c); } } } self.gl.bind_fbo(old.0, old.1, old.2); }
     /// Copies as for `Mesh::draw_many`: two entries each, position + scale and rotation.

@@ -85,6 +85,7 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 - [ ] **Controls tied to numbers without coding** (implemented: `Binds`, `Props`)
 - [ ] **Large height maps without triangles** (implemented: `Field::relief`; `examples/map.rs`). Maps larger than the memory of the GPU: DESIGN.md 5.5, deferred
 - [ ] **Far things from prerendered views with depth** (implemented: `Far`; `examples/forest.rs`; DESIGN.md 5.4): 20,000 trees of 5040 parts in 9 ms on NVIDIA. Not there: clouds, large things that change
+- [ ] **The whole distance as a dome of pictures, renewed little by little** (implemented: `Dome`, `Camera::sun`, `Camera::sees`; `examples/panorama.rs`; check `domes`; DESIGN.md 5.10): walking among 300,000 trees 2.4 ms instead of 5.8 on NVIDIA, 4.9 instead of 12.2 on Intel. Not there: clouds
 - [ ] `Far`: smaller pictures as means of the larger ones, against glittering of distant copies
 - [ ] **Static maps from above and at limited tilt** (implemented: `Map`; `examples/world.rs`): no search along the ray, dense or sparse, tiles may be added and removed at any time
 - [ ] **Quadratic Bezier triangles** (implemented: `Patches`; `examples/shapes.rs`), also through corners with given normals

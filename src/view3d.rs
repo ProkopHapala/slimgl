@@ -12,12 +12,14 @@ pub struct Camera {
     pub center: V3, pub radius: f32,
     /// Rectangle of the window the view is drawn into, see `viewport`.
     pub x: f32, pub y: f32, pub w: f32, pub h: f32, /** moves the centre of the picture sideways, in half widths, e.g. beside a floating window */ pub shift_x: f32,
+    /// Direction towards a sun fixed in the world, for scenes outdoors. `None`: the light moves with the camera, so everything seen is lit.
+    pub sun: Option<V3>,
 }
 /// Views along the axes, as in rusty_space_rocks: xy from +z with y up, xz from -y and yz from +x with z up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum View { Xy, Xz, Yz }
 impl Default for Camera { fn default() -> Self { Self::new() } }
 impl Camera {
-    pub fn new() -> Camera { Camera { target: [0.; 3], rot: [0., 0., 0., 1.], zoom: 10., persp: false, fov: 0.7, center: [0.; 3], radius: 10., x: 0., y: 0., w: 1., h: 1., shift_x: 0. } }
+    pub fn new() -> Camera { Camera { target: [0.; 3], rot: [0., 0., 0., 1.], zoom: 10., persp: false, fov: 0.7, center: [0.; 3], radius: 10., x: 0., y: 0., w: 1., h: 1., shift_x: 0., sun: None } }
     /// View along `-dir` with `up` roughly up.
     pub fn look(&mut self, dir: V3, up: V3) { let z = unit(dir); let x = unit(cross(up, z)); let q1 = if z[2] > -0.9999 { qarc([0., 0., 1.], z) } else { [0., 1., 0., 0.] }; let x1 = qrot(q1, [1., 0., 0.]); let a = dot(cross(x1, x), z).atan2(dot(x1, x)); self.rot = qunit(qmul(qaxis(z, a), q1)); }
     /// Look along an axis, from the other side if `back`. Keeps target, zoom and projection.
@@ -59,6 +61,8 @@ impl Camera {
         let (mx, my) = ((lo[0] + hi[0]) * 0.5 - dot(self.target, r), (lo[1] + hi[1]) * 0.5 - dot(self.target, u)); self.target = madd(madd(self.target, r, mx), u, my); self.zoom = ((hi[1] - lo[1]) * 0.5).max((hi[0] - lo[0]) * 0.5 * self.h / self.w) * 1.04; }
     /// May anything in a box be seen in a rectangle of the window (two corners)? Generous, for `Bvh::visit`.
     pub fn box_in_rect(&self, lo: V3, hi: V3, a: [f32; 2], b: [f32; 2]) -> bool { let (mut l, mut h) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]); for i in 0..8 { let Some(q) = self.project(std::array::from_fn(|k| if i >> k & 1 != 0 { hi[k] } else { lo[k] })) else { return true }; for k in 0..2 { l[k] = l[k].min(q[k]); h[k] = h[k].max(q[k]); } } (0..2).all(|k| l[k] <= a[k].max(b[k]) && h[k] >= a[k].min(b[k])) }
+    /// May something in this box be seen? For leaving out parts of a large scene; false only if the box lies wholly beyond one side of the view, near and far included.
+    pub fn sees(&self, lo: V3, hi: V3) -> bool { let m = self.view_proj(); let mut out = 63u32; for i in 0..8 { let p: V3 = std::array::from_fn(|k| if i >> k & 1 != 0 { hi[k] } else { lo[k] }); let q: [f32; 4] = std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]); for k in 0..3 { if q[k] >= -q[3] { out &= !(1 << k); } if q[k] <= q[3] { out &= !(8 << k); } } } out == 0 }
     /// Size of one pixel in world units at the target.
     pub fn pixel(&self) -> f32 { 2. * self.zoom / self.h }
     /// Rotate as if grabbing a sphere in the middle of the view.
@@ -70,14 +74,14 @@ impl Camera {
         Event::Wheel { dy, .. } => { self.zoom = (self.zoom * 0.9f32.powf(dy)).clamp(self.radius * 1e-4, self.radius * 1e3); true }
         Event::KeyDown { key, .. } if key == b'p' as i32 => { self.persp = !self.persp; true }
         _ => false } }
-    pub(crate) fn set(&self, gl: &Gl, s: &Shader) { gl.viewport([self.x, self.y, self.w, self.h].map(|x| x as i32)); if let Some(l) = gl.layer.get() { gl.bind_id(6, l[0]); gl.bind_id(7, l[1]); } let mut cut = [-f32::MAX, f32::MAX, gl.layer.get().is_some() as i32 as f32]; if let (Some((r, z)), None) = (gl.slab.get(), gl.layer.get()) { cut = [r[0], r[1], (z != 0) as i32 as f32]; if z != 0 { gl.bind_id(7, z); } assert!(s.at("Slab") >= 0, "Slabs::draw: this kind of thing would be drawn once for every slab; only Solids, Rounds, Patches, Quads and March belong there, draw the rest before"); } s.bind().v3("Slab", cut).f("Lm", gl.layer.get().is_some() as i32 as f32).i("Lp", 6).i("Ls", 7).m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
+    pub(crate) fn set(&self, gl: &Gl, s: &Shader) { gl.viewport([self.x, self.y, self.w, self.h].map(|x| x as i32)); if let Some(l) = gl.layer.get() { gl.bind_id(6, l[0]); gl.bind_id(7, l[1]); } let mut cut = [-f32::MAX, f32::MAX, gl.layer.get().is_some() as i32 as f32]; if let (Some((r, z)), None) = (gl.slab.get(), gl.layer.get()) { cut = [r[0], r[1], (z != 0) as i32 as f32]; if z != 0 { gl.bind_id(7, z); } assert!(s.at("Slab") >= 0, "Slabs::draw: this kind of thing would be drawn once for every slab; only Solids, Rounds, Patches, Quads and March belong there, draw the rest before"); } s.bind().v3("Slab", cut).v3("Sun", self.sun.map_or([0.; 3], unit)).f("Lm", gl.layer.get().is_some() as i32 as f32).i("Lp", 6).i("Ls", 7).m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
 }
 #[allow(unused)] use sys::RIGHT;
 
 pub(crate) const COM: &str = "
-uniform mat4 VP; uniform vec3 Eye,Fwd,Rt,Up; uniform vec4 Vp; uniform vec3 Slab;
+uniform mat4 VP; uniform vec3 Eye,Fwd,Rt,Up; uniform vec4 Vp; uniform vec3 Slab,Sun;
 vec3 dirTo(vec3 p){ return Vp.z>.5?normalize(p-Eye):Fwd; }
-float shade(vec3 n){ vec3 v=vec3(dot(n,Rt),dot(n,Up),-dot(n,Fwd)); return .35+.65*max(dot(v,vec3(.30,.50,.81)),0.); }
+float shade(vec3 n){ if(Sun!=vec3(0)) return .45+.12*n.z+.5*max(dot(n,Sun),0.); vec3 v=vec3(dot(n,Rt),dot(n,Up),-dot(n,Fwd)); return .35+.65*max(dot(v,vec3(.30,.50,.81)),0.); }
 vec4 unpack(uint c){ return vec4(c>>16&255u,c>>8&255u,c&255u,c>>24)/255.; }
 /* gl_Position of a corner p of a box whose nearest point lies t beyond o along the view (t < 0: before it): at the depth of that point, so that `hidden` can reject pixels at once. Outside of the picture if the box belongs to another slab, see `Slabs`. */
 vec4 place(vec3 p,vec3 o,float t){ t-=1e-3*abs(t); float s=dot(Fwd,o)+t; if(s<Slab.x||s>=Slab.y) return vec4(2,2,2,1); vec4 v=VP*vec4(p,1), n=VP*vec4(o+Fwd*t,1); v.z=v.w*(n.w>0.?clamp(n.z/n.w-1e-6,-1.,1.):-1.); return v; }\n";
