@@ -54,6 +54,11 @@ impl Camera {
     pub fn pixel_at(&self, p: V3) -> f32 { if self.persp { self.pixel() * (dot(sub(p, self.eye()), self.fwd()) / self.dist()).max(1e-6) } else { self.pixel() } }
     /// Fly: turn the head by angles (right, up; `up` = vertical axis of the world) and move the eye by `step` (right, up, forward). Use with `persp`.
     pub fn fly(&mut self, step: V3, turn: [f32; 2], up: V3) { let e = self.eye(); self.rot = qunit(qmul(qaxis(up, -turn[0]), qmul(self.rot, qaxis([1., 0., 0.], turn[1])))); let e = madd(madd(madd(e, self.right(), step[0]), self.up(), step[1]), self.fwd(), step[2]); self.target = madd(e, self.fwd(), self.dist()); }
+    /// Look along the thinnest direction of the points, the longest one horizontal, and fill the view. For thumbnails and a good first view.
+    #[track_caller] pub fn align(&mut self, p: &[[f32; 4]]) { let (_, a) = principal(p); self.look(a[2], a[1]); self.fit(p); let (r, u) = (self.right(), self.up()); let (mut lo, mut hi) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]); for q in p { for (k, d) in [r, u].into_iter().enumerate() { let x = dot(xyz(*q), d); lo[k] = lo[k].min(x - q[3]); hi[k] = hi[k].max(x + q[3]); } }
+        let (mx, my) = ((lo[0] + hi[0]) * 0.5 - dot(self.target, r), (lo[1] + hi[1]) * 0.5 - dot(self.target, u)); self.target = madd(madd(self.target, r, mx), u, my); self.zoom = ((hi[1] - lo[1]) * 0.5).max((hi[0] - lo[0]) * 0.5 * self.h / self.w) * 1.04; }
+    /// May anything in a box be seen in a rectangle of the window (two corners)? Generous, for `Bvh::visit`.
+    pub fn box_in_rect(&self, lo: V3, hi: V3, a: [f32; 2], b: [f32; 2]) -> bool { let (mut l, mut h) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]); for i in 0..8 { let Some(q) = self.project(std::array::from_fn(|k| if i >> k & 1 != 0 { hi[k] } else { lo[k] })) else { return true }; for k in 0..2 { l[k] = l[k].min(q[k]); h[k] = h[k].max(q[k]); } } (0..2).all(|k| l[k] <= a[k].max(b[k]) && h[k] >= a[k].min(b[k])) }
     /// Size of one pixel in world units at the target.
     pub fn pixel(&self) -> f32 { 2. * self.zoom / self.h }
     /// Rotate as if grabbing a sphere in the middle of the view.
@@ -74,8 +79,8 @@ uniform mat4 VP; uniform vec3 Eye,Fwd,Rt,Up; uniform vec4 Vp;
 vec3 dirTo(vec3 p){ return Vp.z>.5?normalize(p-Eye):Fwd; }
 float shade(vec3 n){ vec3 v=vec3(dot(n,Rt),dot(n,Up),-dot(n,Fwd)); return .35+.65*max(dot(v,vec3(.30,.50,.81)),0.); }
 vec4 unpack(uint c){ return vec4(c>>16&255u,c>>8&255u,c&255u,c>>24)/255.; }\n";
-const POS: &str = "uniform sampler2D P,Q; vec4 at(sampler2D t,int i){ return texelFetch(t,ivec2(i&1023,i>>10),0); }\n";
-const DEPTH: &str = "void setDepth(vec3 h){ vec4 c=VP*vec4(h,1); float z=c.z/c.w*.5+.5; if(c.w<=0.||z<0.||z>1.) discard; gl_FragDepth=z; }\n";
+pub(crate) const POS: &str = "uniform sampler2D P,Q; vec4 at(sampler2D t,int i){ return texelFetch(t,ivec2(i&1023,i>>10),0); }\n";
+pub(crate) const ZOUT: &str = "void setDepth(vec3 h){ vec4 c=VP*vec4(h,1); float z=c.z/c.w*.5+.5; if(c.w<=0.||z<0.||z>1.) discard; gl_FragDepth=z; }\n";
 
 const PXW: &str = "float pxw(vec4 h){ return (VP*vec4(Up,0)).y*.5*Vp.y/h.w; }\n"; // pixels per world unit at a clip-space point
 // Quad perpendicular to the ray through the centre; in perspective it is enlarged to the tangent cone (d/sqrt(d^2-r^2)).
@@ -152,7 +157,7 @@ impl GraphView {
     pub fn new(gl: &Rc<Gl>, font: &Rc<Tex>) -> GraphView {
         let sh = |v: &[&str], f: &[&str]| Shader::new(gl, &format!("{COM}{POS}{}", v.concat()), &format!("{COM}{}", f.concat()));
         GraphView { gl: gl.clone(), pos: Array4::new(gl, 1), vec: Array4::new(gl, 1), pts: VBuf::new(gl, &[Attr::U(2)], true), stk: VBuf::new(gl, &[Attr::U(4), Attr::F(2)], true), lab: VBuf::new(gl, &[Attr::U(4)], true), sel: VBuf::new(gl, &[Attr::U(2)], true), outline: 3., none: Empty::new(gl), font: font.clone(), stage: vec![],
-            sph: sh(&[PT_V], &[RIMD, DEPTH, SPH_F]), glow: sh(&[PT_V], &[GLOW_F]), stick: sh(&[ST_OUT, PXW, BOX, STK_V], &[DEPTH, STK_F]), arrow: sh(&[ST_OUT, PXW, BOX, ARW_V], &[DEPTH, STK_F]), flat: sh(&[SEG_BODY, FLT_V], &[LIN_F]), label: sh(&[LAB_V], &[LAB_F]), sph_s: sh(&[PXW, PT_SV], &[RIMD, PT_SF]), stick_s: sh(&[PXW, STK_S, STK_V], &[STK_SF]), arrow_s: sh(&[PXW, STK_S, ARW_V], &[STK_SF]), smooth: true,
+            sph: sh(&[PT_V], &[RIMD, ZOUT, SPH_F]), glow: sh(&[PT_V], &[GLOW_F]), stick: sh(&[ST_OUT, PXW, BOX, STK_V], &[ZOUT, STK_F]), arrow: sh(&[ST_OUT, PXW, BOX, ARW_V], &[ZOUT, STK_F]), flat: sh(&[SEG_BODY, FLT_V], &[LIN_F]), label: sh(&[LAB_V], &[LAB_F]), sph_s: sh(&[PXW, PT_SV], &[RIMD, PT_SF]), stick_s: sh(&[PXW, STK_S, STK_V], &[STK_SF]), arrow_s: sh(&[PXW, STK_S, ARW_V], &[STK_SF]), smooth: true,
             style: PointStyle::Sphere, point_scale: 1., stick_scale: 1., line_px: 0., label_size: 8., label_px: true, label_offset: [0.; 2], label_color: 0xFF000000, arrow_scale: 1., arrow_radius: 0.05, arrow_color: 0xFF20A020 }
     }
     /// Positions xyz + radius. The only call needed when things move.
@@ -202,11 +207,15 @@ impl Lines {
     /// Polyline fading from invisible at the first point to `c` at the last.
     pub fn trail(&mut self, p: &[V3], w: f32, c: u32) { let n = p.len() as f32; for (i, s) in p.windows(2).enumerate() { self.line(s[0], s[1], w, (c & 0xFFFFFF) | (((c >> 24) as f32 * (i as f32 + 1.) / n) as u32) << 24); } }
     /// Circle around `o` with axis `n`.
-    pub fn ring(&mut self, o: V3, n: V3, r: f32, w: f32, c: u32) { let z = unit(n); let x = unit(cross(z, if z[2].abs() < 0.8 { [0., 0., 1.] } else { [1., 0., 0.] })); let y = cross(z, x); let p: Vec<V3> = (0..=64).map(|i| { let (s, k) = (i as f32 * std::f32::consts::TAU / 64.).sin_cos(); madd(madd(o, x, r * k), y, r * s) }).collect(); self.polyline(&p, w, c); }
+    pub fn ring(&mut self, o: V3, n: V3, r: f32, w: f32, c: u32) { let z = unit(n); let [x, y] = across(z); let p: Vec<V3> = (0..=64).map(|i| { let (s, k) = (i as f32 * std::f32::consts::TAU / 64.).sin_cos(); madd(madd(o, x, r * k), y, r * s) }).collect(); self.polyline(&p, w, c); }
     /// x red, y green, z blue.
     pub fn axes(&mut self, o: V3, l: f32, w: f32) { for (k, c) in [0xFFE03030, 0xFF30B030, 0xFF4060F0].into_iter().enumerate() { let mut e = o; e[k] += l; self.line(o, e, w, c); } }
     pub fn aabb(&mut self, lo: V3, hi: V3, w: f32, c: u32) { let p = |i: usize| -> V3 { std::array::from_fn(|k| if i >> k & 1 != 0 { hi[k] } else { lo[k] }) }; for i in 0..8 { for k in 0..3 { if i >> k & 1 == 0 { self.line(p(i), p(i | 1 << k), w, c); } } } }
     /// Grid in the plane through `o` spanned by `u`, `v`, reaching `n` cells each way.
+    /// Unit cell: parallelepiped from corner `o` along the vectors `a`, repeated `n` times in each direction (periodic images).
+    pub fn cell(&mut self, o: V3, a: [V3; 3], n: [i32; 3], w: f32, c: u32) { for k in 0..3 { let (u, v) = ((k + 1) % 3, (k + 2) % 3); for i in 0..=n[u] { for j in 0..=n[v] { let p = madd(madd(o, a[u], i as f32), a[v], j as f32); self.line(p, madd(p, a[k], n[k] as f32), w, c); } } } }
+    /// Three crossing lines marking a point.
+    pub fn cross(&mut self, p: V3, r: f32, w: f32, c: u32) { for k in 0..3 { let mut d = [0.; 3]; d[k] = r; self.line(sub(p, d), add(p, d), w, c); } }
     pub fn grid(&mut self, o: V3, u: V3, v: V3, n: i32, w: f32, c: u32) { let m = n as f32; for i in -n..=n { let i = i as f32; for (a, b) in [(u, v), (v, u)] { let p = madd(o, a, i); self.line(madd(p, b, -m), madd(p, b, m), w, c); } } }
     pub fn upload(&mut self) { self.buf.upload(&self.seg) }
     pub fn draw(&self, cam: &Camera) { self.gl.state(!self.on_top, false, Blend::Alpha, false); cam.set(&self.gl, &self.sh); self.buf.strips(4); }
@@ -226,7 +235,7 @@ void main(){{ vec4 w=M*vec4(p,1); N=mat3(M)*n; if(Im>.5){{ int i=gl_InstanceID*2
     /// Flat triangle. Degenerate triangles have no normal and are skipped: they cover no pixels.
     pub fn tri(&mut self, p: [V3; 3], c: u32) { let n = cross(sub(p[1], p[0]), sub(p[2], p[0])); if norm(n) > 0. { self.tri_n(p, [unit(n); 3], [c; 3]) } }
     /// Surface of revolution around the axis `a` -> `b`: `profile` holds (position along the axis 0..1, radius). Cylinder, cone, capsule, disc, nozzle.
-    pub fn lathe(&mut self, a: V3, b: V3, profile: &[[f32; 2]], n: usize, c: u32) { let d = sub(b, a); let l = norm(d); let z = unit(d); let x = unit(cross(z, if z[2].abs() < 0.8 { [0., 0., 1.] } else { [1., 0., 0.] })); let y = cross(z, x); let dir = |i: usize| { let (s, k) = (i as f32 * std::f32::consts::TAU / n as f32).sin_cos(); add(mul(x, k), mul(y, s)) };
+    pub fn lathe(&mut self, a: V3, b: V3, profile: &[[f32; 2]], n: usize, c: u32) { let d = sub(b, a); let l = norm(d); let z = unit(d); let [x, y] = across(z); let dir = |i: usize| { let (s, k) = (i as f32 * std::f32::consts::TAU / n as f32).sin_cos(); add(mul(x, k), mul(y, s)) };
         for s in profile.windows(2) { let ([t0, r0], [t1, r1]) = (s[0], s[1]); let e = [r1 - r0, (t1 - t0) * l]; let m = e[0].hypot(e[1]); if m == 0. { continue; } for i in 0..n { let (u, v) = (dir(i), dir(i + 1)); let p = |t: f32, r: f32, u: V3| madd(madd(a, d, t), u, r); let q = |u: V3| add(mul(u, e[1] / m), mul(z, -e[0] / m)); let (nu, nv) = (q(u), q(v)); if r0 > 0. { self.tri_n([p(t0, r0, u), p(t0, r0, v), p(t1, r1, v)], [nu, nv, nv], [c; 3]); } if r1 > 0. { self.tri_n([p(t0, r0, u), p(t1, r1, v), p(t1, r1, u)], [nu, nv, nu], [c; 3]); } } } }
     /// Surface where the values `f` on an `n[0]` x `n[1]` x `n[2]` grid (x fastest, first point at `o`, spacing `h`) cross `level`. Marching tetrahedra: no tables, no holes; normals from the gradient.
     #[track_caller] pub fn iso(&mut self, n: [usize; 3], o: V3, h: V3, f: &[f32], level: f32, color: impl Fn(V3) -> u32) {
@@ -241,6 +250,11 @@ void main(){{ vec4 w=M*vec4(p,1); N=mat3(M)*n; if(Im>.5){{ int i=gl_InstanceID*2
     pub fn triangles(&self) -> Vec<[V3; 3]> { self.v.chunks_exact(3).map(|t| [t[0].p, t[1].p, t[2].p]).collect() }
     pub fn len(&self) -> usize { self.v.len() / 3 }
     pub fn is_empty(&self) -> bool { self.v.is_empty() }
+    /// Smooth surface from a function of two parameters in 0..1, in n[0] x n[1] cells: wings, hulls, horns, any curved sheet.
+    pub fn uv(&mut self, n: [usize; 2], c: u32, f: impl Fn(f32, f32) -> V3) { let at = |i: usize, j: usize| { let (u, v) = (i as f32 / n[0] as f32, j as f32 / n[1] as f32); let e = 1e-3; let d = cross(sub(f(u + e, v), f(u - e, v)), sub(f(u, v + e), f(u, v - e))); (f(u, v), d) };
+        let p: Vec<_> = (0..=n[1]).flat_map(|j| (0..=n[0]).map(move |i| (i, j))).map(|(i, j)| at(i, j)).collect(); let w = n[0] + 1; for j in 0..n[1] { for i in 0..n[0] { let k = j * w + i; for t in [[k, k + 1, k + w + 1], [k, k + w + 1, k + w]] { let q = t.map(|i| p[i].0); let g = cross(sub(q[1], q[0]), sub(q[2], q[0])); if norm(g) == 0. { continue; } self.tri_n(q, t.map(|i| unit(if norm(p[i].1) > 0. { p[i].1 } else { g })), [c; 3]); } } } }
+    /// Parallelepiped with centre `o` and half axes `a`.
+    pub fn block(&mut self, o: V3, a: [V3; 3], c: u32) { for k in 0..3 { let (u, v) = (a[(k + 1) % 3], a[(k + 2) % 3]); for s in [-1., 1.] { let m = madd(o, a[k], s); let p = |x: f32, y: f32| madd(madd(m, u, x * s), v, y); self.quad([p(-1., -1.), p(1., -1.), p(1., 1.), p(-1., 1.)], c); } } }
     pub fn quad(&mut self, p: [V3; 4], c: u32) { self.tri([p[0], p[1], p[2]], c); self.tri([p[0], p[2], p[3]], c); }
     pub fn upload(&mut self) { self.buf.upload(&self.v) }
     fn bind(&self, cam: &Camera, poses: &Array4, many: bool) { self.gl.state(true, !self.translucent, if self.translucent { Blend::Alpha } else { Blend::Off }, false); poses.tex.bind(0); cam.set(&self.gl, &self.sh); self.sh.m4("M", &self.model).i("I", 0).f("Im", many as i32 as f32); }

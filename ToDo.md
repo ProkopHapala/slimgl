@@ -70,12 +70,15 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 - [ ] **Indexed and instanced meshes** (instances implemented: `Mesh::draw_many`; indices left out until a measurement asks for them): one ship or tree drawn many times (`GLInstances.h`, `GLInstancedMesh.h`)
 - [ ] (implemented: `Mesh::lathe`, `Lines::ring`) Capsules, cones, rings (`sc_visual/src/{solids,gizmos}.rs`), and the per-vertex ring markers
 - [ ] (implemented: `Lines::trail`, `Trails`) Trajectories with fading, and one polyline per atom from a history texture
-- [ ] Molecule thumbnails: many small views in one texture (`molgui/src/gui/thumbnailer.rs`)
+- [ ] **Molecule thumbnails** (implemented: `Atlas`, `Gui::tiles`, `Camera::align`; `examples/browser.rs`): many small views in one texture (`molgui/src/gui/thumbnailer.rs`)
 - [ ] (implemented: `Camera::fly`) First-person / fly camera (planned in SurfMol `ARCHITECTURE.md`)
 - [ ] (implemented, check `far`) Far scenes: check positions from orbital mechanics (1e11 m) with `set_pos_f64` and a moving origin
-- [ ] Ray marching of an SDF for smooth surfaces. Optional
+- [ ] **Ray marching** of an SDF (implemented: `March`, functions in `sdf`; `examples/solids.rs`)
+- [ ] **Quadrics and quartics** without triangles (implemented: `Solids`): ellipsoid, cylinder, cone, dish, saddle, waist, torus, rounded box, drop. Outlines are still hard edges
+- [ ] **Selecting by signed distance** (implemented: `sdf::select`, `Bvh::inside`)
+- [ ] (implemented: `Lines::{cell, cross}`, `Mesh::{uv, block}`, `DrawList::arc`, `color_of`) Parts of `Draw2D`, `Draw3D`, `Draw3D_Surf`, `MeshBuilder2` of general use. Editing with topology (bevel, extrude, bridge) belongs to `sc_mesh`
 - [ ] Order of several translucent meshes. Now: the program draws the far one first; triangles inside one mesh are not sorted
-- [ ] Bounding boxes or a KD-tree for picking and culling. **Only after a measurement** shows that the plain loop is too slow (`common/maps/kBoxes.h`, `FireCore/web/common_js/Buckets.js`)
+- [ ] **Bounding boxes for picking and selecting** (implemented: `Bvh`). Measured per ray, tree against plain loop: 1000 spheres 0.3 / 2 us, 10,000: 0.4 / 21 us, 200,000: 1.1 / 418 us. Original condition: **only after a measurement** shows that the plain loop is too slow (`common/maps/kBoxes.h`, `FireCore/web/common_js/Buckets.js`)
 
 ## Milestone 5: GPU simulation
 
@@ -90,7 +93,7 @@ Details in DESIGN.md section 11. Only the user publishes, because a published ve
 
 - [ ] Choose the licence: MIT (now), or MIT + Apache-2.0 (user)
 - [ ] Add the DejaVu font notice to the package
-- [ ] Confirm the origin of `examples/data/adenine-thymine.xyz`, or replace it (user)
+- [ ] Confirm the origin of `examples/data/adenine-thymine.xyz`, or replace it (user). It is identical to `FireCore/cpp/common_resources/xyz/adenine-thymine.xyz`, committed there by the user on 2025-10-09
 - [ ] GitHub repository, fill in `repository` in `Cargo.toml` (user)
 - [ ] Screenshots in the README
 - [ ] Automatic build and tests on GitHub (needs a software GL driver such as llvmpipe)

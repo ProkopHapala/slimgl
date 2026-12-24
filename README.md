@@ -62,6 +62,8 @@ Debian/Ubuntu: `sudo apt install libsdl2-dev`
 | `hello` | the program above |
 | `gui` | all widgets, a 100,000-row table, a plot kept as an image; F12 shows what is cached |
 | `molecules` | `.xyz` viewer: styles, labels, atom table, picking, distances, dragging atoms |
+| `browser` | thousands of molecules as thumbnails, filter, larger view (give it a folder of .xyz files) |
+| `solids` | curved solids without triangles, ray marching, selecting among 100,000 points with a shape |
 | `shader` | reaction-diffusion in a fragment shader, reloaded when the file is edited |
 | `scene` | small editor: gizmo, rectangle selection, isosurface, 3000 copies of a mesh, trails, menu, tree, console |
 | `plot` | curves, log axes, heatmap with contours, the same field as a surface, a diagram to edit |

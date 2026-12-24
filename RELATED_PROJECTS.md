@@ -34,16 +34,16 @@ Status: **done** = slimgl has its own version, written with this as the model. *
 | `SurfMol/crates/libs/molrender/src/impostor.rs` | `ImpostorRenderer`, the original | done |
 | `sc_render/src/line.rs`, `segment.rs` | lines; lines with a width in pixels | done: `Lines` |
 | `sc_render/src/mesh.rs` | lit, optionally translucent triangles | done: `Mesh`, without index buffer |
-| `SurfMol/crates/libs/molrender/src/surface_renderer.rs` | textured plane for the surface potential | open |
+| `SurfMol/crates/libs/molrender/src/surface_renderer.rs` | textured plane for the surface potential | done: `Field::draw3` |
 | `rusty_space_rocks/crates/sc_types/src/render_types.rs` | plain records for the GPU, without a GPU dependency | idea used: plain slices |
 | `sc_app/src/camera.rs` | camera: fit, fixed views, `screen_ray`, `world_to_screen`, tests | done: `Camera`, `Camera::view` |
 | `SurfMol/crates/libs/molgui/src/gui/trackball.rs` | quaternion trackball | done: `Camera` |
 | `sc_app/src/shell.rs`, `input.rs` | frame loop and input state | done: `Window` |
-| `rusty_space_rocks/crates/sc_visual/src/gizmos.rs`, `molgui/src/gui/gizmos.rs` | axes, crosshair, ring; duplicates of each other | done: axes, box, grid, ring; no crosshair |
-| `sc_visual/src/picking.rs` | ray against sphere, segment, triangle, with tests | partly: triangle missing |
-| `sc_visual/src/solids.rs` | capsule and cone meshes | open |
+| `rusty_space_rocks/crates/sc_visual/src/gizmos.rs`, `molgui/src/gui/gizmos.rs` | axes, crosshair, ring; duplicates of each other | done: axes, box, grid, ring, cross |
+| `sc_visual/src/picking.rs` | ray against sphere, segment, triangle, with tests | done |
+| `sc_visual/src/solids.rs` | capsule and cone meshes | done: `Mesh::lathe`, `Solids` |
 | `sc_visual/src/labels.rs` | choice of node, strain and value labels | stays there; drawn by `set_labels` |
-| `molgui/src/gui/thumbnailer.rs` | many molecule thumbnails in one image | open; first use of `picture` |
+| `molgui/src/gui/thumbnailer.rs` | many molecule thumbnails in one image | done, new code: `Atlas`, `Gui::tiles`, `Camera::align` |
 | `molgui/src/gui/kekule_editor.rs` | 2D molecule drawing | stays in SurfMol; needs the pan and zoom canvas |
 | `blood_of_civilization/crates/boc_plot/src/{color,field,map}.rs` | colour ramps, heatmap, contours | done, new code: `src/field.rs` |
 | `blood_of_civilization/crates/boc_app/src/widgets/` | six small widgets: tab bar, colour bar, key-value grid, ... | open; shows what a large program needs |
@@ -66,8 +66,8 @@ Status: **done** = slimgl has its own version, written with this as the model. *
 | - `GUIPanel`, `MultiPanel`, `CheckBoxList`, `DropDownList`, `ScisorBox` | one struct for label, button, slider, text; groups; clipping | done: `Item`, `group`, `list`, `choice`, `scroll` |
 | - `TableView` + `FC/common/dataStructures/Table.h` | table over an array of structs, by offset and stride | done differently: `fill_table` asks for visible cells |
 | - `TreeView`, context menu | tree with open and closed items, files | done, new code: `src/gui.rs` |
-| - `Commander`, `CommandList` | key bindings that can be shown and changed | open |
-| - `GUIPanelWatcher`, `BoundGUI` | widgets bound to parameters | open |
+| - `Commander`, `CommandList` | key bindings that can be shown and changed | done: `Keys` |
+| - `GUIPanelWatcher`, `BoundGUI` | widgets bound to parameters | done: `Gui::sync` |
 | - `GUIAbstractPanel::tryRender` | one display list per panel | done and extended: `Cache` |
 | `FC/common_SDL/SDL2OGL/EditorGizmo.h` | move, rotate, scale gizmo | done, new code: `src/gizmo.rs` |
 | `FC/common_SDL/SDL2OGL/Console.h`, `SplineGUI.h` | console; spline editing | console done, spline editing open |
@@ -76,19 +76,20 @@ Status: **done** = slimgl has its own version, written with this as the model. *
 | `FC/common_SDL/SDL2OGL/{Draw3D,Draw3D_Molecular,MolecularDraw}.h`, `MolGUI.h` | list of drawing functions and views really used for molecules | read as a checklist |
 | `FC/common_SDL/SDL2OGL/{MarchingCubes,DrawIso,Draw3D_Surf}.h` | isosurfaces, surfaces | done, new code: `Mesh::iso`, `Field::draw3` |
 | `SSE/common_SDL/SDL2OGL/MeshBuilder2Draw.h` | how the mesh editor draws vertices, edges, faces, selection, numbers | read as a checklist |
+| `SSE/common_SDL/SDL2OGL/{Draw2D,Draw3D,Draw3D_Surf}.h`, `SSE/common/geometry/UVfuncs.h` | drawing functions, parametric surfaces | general ones done: `Mesh::uv`, `Lines::{cell, cross}`, `DrawList::arc`, `color_of`; the quadric and quartic surfaces are `Solids` |
 | `SSE/common_SDL/SDL2OGL/SceneGraph.h` | small scene graph | idea only; not wanted in slimgl |
 | `SSE/common_SDL/SDL2OGL3/SDFFont.h` | making the distance-field font | done, with a corrected shader (DESIGN.md 9) |
 | `SSE/common_SDL/SDL2OGL3/{GLInstances,TextRendererOGL3,MeshRenderOGL3}.h` | instances, text, meshes in GL 3 | done |
 | `SSE/common_SDL/SDL2OGL3/{TerrainOGL3,DrawUV,DrawVegetation,HorizontOGL3}.h` | terrain, parametric surfaces, vegetation | open; for the games |
 | `SSE/common_SDL/SDL2OGL3/Michal/`, FireCore branches `render-rework`, `wasm-test` | the drawing code rewritten for GL ES 3 | reference for the browser |
-| `SSE/common/maps/kBoxes.h`, `SSE/common/geometry/{raytrace,SDfuncs}.h` | bounding boxes, ray tests, SDFs | open, when measured necessary |
+| `SSE/common/maps/kBoxes.h`, `SSE/common/geometry/{raytrace,SDfuncs}.h` | bounding boxes, ray tests, SDFs | done, new code: `src/{bvh,sdf,solid}.rs`. **Bugs in `SDfuncs.h`, not copied:** a capped `SDF_Cylinder` counts everything beyond its far end as inside; `SDF_AABB` uses `maxComponent()`, which returns an index, not a value |
 
 ### 1.3 Web and Python
 
 | Source | What | Status |
 |---|---|---|
 | `FireCore/web/common_js/MeshRenderer.js`, `Draw3D.js` | one position texture shared by atoms, bonds, labels, selection | done: the design of `GraphView` |
-| `FireCore/web/common_js/{Selection,MeshBuilder,Buckets,SDfuncs}.js` | selection, mesh building, spatial buckets, SDFs | open |
+| `FireCore/web/common_js/{Selection,MeshBuilder,Buckets,SDfuncs}.js` | selection, mesh building, spatial buckets, SDFs | SDFs and selection done; mesh building stays outside |
 | `FireCore/web/molgui_webgpu/` | WebGPU version | only if a second backend is ever wanted |
 | `FireCore/pyBall/GUI/shaders/` | working GLSL for spheres and cylinders | done |
 | `FireCore/pyBall/GUI/{MolBrowser,GLSL_GUI,NBody_glcl}.py` | browser of molecules; GUI for GLSL simulations | ideas |

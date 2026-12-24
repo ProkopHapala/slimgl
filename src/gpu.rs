@@ -12,10 +12,10 @@ macro_rules! gl { ($S:ident; $($n:ident($($a:ident:$t:ty),*) $(-> $r:ty)?;)*) =>
         $(#[inline(always)] pub unsafe fn $n(&self, $($a:$t),*) $(-> $r)? { (self.$n)($($a),*) })*
     } } }
 gl! { Fns;
-    glGetString(n:u32) -> *const c_char; glGetIntegerv(n:u32,v:*mut i32); glGetError() -> u32; glEnable(c:u32); glDisable(c:u32); glBlendFuncSeparate(a:u32,b:u32,c:u32,d:u32); glDepthMask(b:u8); glCullFace(m:u32); glViewport(x:i32,y:i32,w:i32,h:i32); glClearColor(r:f32,g:f32,b:f32,a:f32); glClear(m:u32); glFinish();
+    glGetString(n:u32) -> *const c_char; glGetIntegerv(n:u32,v:*mut i32); glGetError() -> u32; glEnable(c:u32); glDisable(c:u32); glBlendFuncSeparate(a:u32,b:u32,c:u32,d:u32); glDepthMask(b:u8); glCullFace(m:u32); glViewport(x:i32,y:i32,w:i32,h:i32); glClearColor(r:f32,g:f32,b:f32,a:f32); glClear(m:u32); glScissor(x:i32,y:i32,w:i32,h:i32); glFinish();
     glCreateShader(t:u32) -> u32; glDeleteShader(s:u32); glShaderSource(s:u32,n:i32,p:*const *const c_char,l:*const i32); glCompileShader(s:u32); glGetShaderiv(s:u32,p:u32,v:*mut i32); glGetShaderInfoLog(s:u32,n:i32,l:*mut i32,b:*mut u8);
     glCreateProgram() -> u32; glDeleteProgram(p:u32); glAttachShader(p:u32,s:u32); glLinkProgram(p:u32); glGetProgramiv(p:u32,q:u32,v:*mut i32); glGetProgramInfoLog(s:u32,n:i32,l:*mut i32,b:*mut u8); glUseProgram(p:u32); glGetUniformLocation(p:u32,n:*const c_char) -> i32;
-    glUniform1i(l:i32,v:i32); glUniform2i(l:i32,a:i32,b:i32); glUniform1f(l:i32,v:f32); glUniform3f(l:i32,a:f32,b:f32,c:f32); glUniform4f(l:i32,a:f32,b:f32,c:f32,d:f32); glUniformMatrix4fv(l:i32,n:i32,t:u8,v:*const f32);
+    glUniform1i(l:i32,v:i32); glUniform2i(l:i32,a:i32,b:i32); glUniform1f(l:i32,v:f32); glUniform3f(l:i32,a:f32,b:f32,c:f32); glUniform4f(l:i32,a:f32,b:f32,c:f32,d:f32); glUniform4fv(l:i32,n:i32,v:*const f32); glUniformMatrix4fv(l:i32,n:i32,t:u8,v:*const f32);
     glGenBuffers(n:i32,b:*mut u32); glDeleteBuffers(n:i32,b:*const u32); glBindBuffer(t:u32,b:u32); glBufferData(t:u32,s:isize,d:*const c_void,u:u32); glBufferSubData(t:u32,o:isize,s:isize,d:*const c_void); glGetBufferSubData(t:u32,o:isize,s:isize,d:*mut c_void);
     glGenVertexArrays(n:i32,v:*mut u32); glDeleteVertexArrays(n:i32,v:*const u32); glBindVertexArray(v:u32); glEnableVertexAttribArray(i:u32); glVertexAttribPointer(i:u32,n:i32,t:u32,z:u8,s:i32,o:*const c_void); glVertexAttribIPointer(i:u32,n:i32,t:u32,s:i32,o:*const c_void); glVertexAttribDivisor(i:u32,d:u32);
     glDrawArraysInstanced(m:u32,f:i32,n:i32,k:i32); glDrawArrays(m:u32,f:i32,n:i32); glDrawElements(m:u32,n:i32,t:u32,o:*const c_void);
@@ -46,6 +46,8 @@ impl Gl {
     pub fn viewport(&self, r: [i32; 4]) { if self.view.get() != r { self.view.set(r); unsafe { self.glViewport(r[0], self.fbo.get().2 - r[1] - r[3], r[2], r[3]); } } }
     pub fn current_fbo(&self) -> (u32, i32, i32) { self.fbo.get() }
     pub fn clear(&self, c: u32) { let f = |s: u32| (c >> s & 255) as f32 / 255.; unsafe { self.glDepthMask(1); self.glClearColor(f(16), f(8), f(0), f(24)); self.glClear(0x4100); } }
+    /// Clear only a rectangle x, y, w, h of the bound target (y down).
+    pub fn clear_rect(&self, r: [i32; 4], c: u32) { unsafe { self.glEnable(0x0C11); self.glScissor(r[0], self.fbo.get().2 - r[1] - r[3], r[2], r[3]); } self.clear(c); unsafe { self.glDisable(0x0C11) } }
     /// Set all fixed state a draw call depends on, so that no draw depends on what ran before it.
     pub fn state(&self, depth_test: bool, depth_write: bool, blend: Blend, cull_front: bool) { unsafe {
         let sw = |on: bool, c: u32| if on { self.glEnable(c) } else { self.glDisable(c) };
@@ -93,6 +95,7 @@ impl Shader {
     pub fn f(&self, n: &'static str, v: f32) -> &Self { unsafe { self.gl.glUniform1f(self.at(n), v) }; self }
     pub fn v3(&self, n: &'static str, v: [f32; 3]) -> &Self { unsafe { self.gl.glUniform3f(self.at(n), v[0], v[1], v[2]) }; self }
     pub fn v4(&self, n: &'static str, v: [f32; 4]) -> &Self { unsafe { self.gl.glUniform4f(self.at(n), v[0], v[1], v[2], v[3]) }; self }
+    pub fn v4s(&self, n: &'static str, v: &[[f32; 4]]) -> &Self { unsafe { self.gl.glUniform4fv(self.at(n), v.len() as i32, v.as_ptr() as _) }; self }
     pub fn m4(&self, n: &'static str, v: &[f32; 16]) -> &Self { unsafe { self.gl.glUniformMatrix4fv(self.at(n), 1, 0, v.as_ptr()) }; self }
     /// Run a compute shader on `images` (bound read-write to units 0,1,..; buffers: see `VBuf::storage`). What it wrote is visible to later draws.
     pub fn dispatch(&self, images: &[&Tex], groups: [u32; 3]) { let c = self.gl.cf(); self.bind(); unsafe { for (k, t) in images.iter().enumerate() { c.glBindImageTexture(k as u32, t.id, 0, 0, 0, 0x88BA, t.fmt.0 as u32); } c.glDispatchCompute(groups[0], groups[1], groups[2]); c.glMemoryBarrier(0x2229); } } // VERTEX_ATTRIB_ARRAY | TEXTURE_FETCH | SHADER_IMAGE_ACCESS | BUFFER_UPDATE | SHADER_STORAGE
@@ -197,6 +200,20 @@ impl Target {
         unsafe { self.gl.glReadPixels(0, 0, self.w, self.h, 0x1902, 0x1406, b.as_mut_ptr() as _); } self.gl.bind_fbo(old.0, old.1, old.2); (0..h).rev().flat_map(|y| b[y * w..(y + 1) * w].iter().copied()).collect() }
 }
 impl Drop for Target { fn drop(&mut self) { unsafe { self.gl.glDeleteFramebuffers(1, &self.fbo) } } }
+
+/// Many small pictures in one texture, drawn when first needed: thumbnails. Picture `i` lives in slot `i % slots`, so memory does not grow with the number of items.
+pub struct Atlas { gl: Rc<Gl>, pub target: Target, /** size of a picture in pixels */ pub tile: [i32; 2], held: RefCell<Vec<usize>>, /** background */ pub color: u32 }
+impl Atlas {
+    /// Room for at least `slots` pictures; must be as many as are visible at once.
+    pub fn new(gl: &Rc<Gl>, tile: [i32; 2], slots: usize, color: u32) -> Atlas { assert!(tile[0] > 0 && tile[1] > 0 && slots > 0, "Atlas: {slots} tiles of {tile:?}"); let mut m = 0; unsafe { gl.glGetIntegerv(0x0D33, &mut m) }; let cols = ((slots as f32 * tile[1] as f32 / tile[0] as f32).sqrt().ceil() as i32).min(m / tile[0]).max(1); let rows = (slots as i32 + cols - 1) / cols; assert!(cols * tile[0] <= m && rows * tile[1] <= m, "Atlas: {slots} tiles of {tile:?} do not fit into a {m}x{m} texture"); Atlas { gl: gl.clone(), target: Target::new(gl, cols * tile[0], rows * tile[1], true), tile, held: RefCell::new(vec![usize::MAX; (cols * rows) as usize]), color } }
+    fn rect(&self, slot: usize) -> [i32; 4] { let c = self.target.w / self.tile[0]; let s = slot as i32; [s % c * self.tile[0], s / c * self.tile[1], self.tile[0], self.tile[1]] }
+    /// Where picture `i` is, if it has been drawn.
+    pub fn find(&self, i: usize) -> Option<[i32; 4]> { let h = self.held.borrow(); let s = i % h.len(); (h[s] == i).then(|| self.rect(s)) }
+    /// Draw the missing pictures of a range; returns how many.
+    #[track_caller] pub fn update(&self, want: std::ops::Range<usize>, mut draw: impl FnMut(usize, [i32; 4])) -> usize { let mut h = self.held.borrow_mut(); let m = h.len(); assert!(want.len() <= m, "Atlas: {} pictures visible, room for {m}", want.len()); let old = self.gl.current_fbo(); let mut n = 0; for i in want { if h[i % m] == i { continue; } if n == 0 { self.target.bind(); } let r = self.rect(i % m); self.gl.clear_rect(r, self.color); draw(i, r); h[i % m] = i; n += 1; } if n > 0 { self.gl.bind_fbo(old.0, old.1, old.2); } n }
+    /// Forget all pictures, after the items or their look changed.
+    pub fn clear(&self) { self.held.borrow_mut().fill(usize::MAX) }
+}
 
 /// GPU time of a frame. A ring of queries, so reading a result does not stall drawing.
 pub struct GpuTimer { gl: Rc<Gl>, q: [u32; 4], head: usize, tail: usize, on: bool }

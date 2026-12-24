@@ -1,0 +1,32 @@
+//! Browser of molecules: thumbnails drawn on demand, filter, larger view.
+//! cargo run --release --example browser [-- folder/with/xyz] [--n 5000] [--shot out.png]
+//! Without a folder it invents --n molecules. Click or arrow keys: select. Wheel: scroll. Right: rotate the large view.
+use slimgl::{gui::*, math::*, *};
+use std::rc::Rc;
+#[path = "xyz/mod.rs"] mod files; use files::*;
+
+/// Random tree of C, N, O on a diamond lattice, free places filled with H.
+fn invent(k: usize) -> Mol {
+    let mut s = (k as u32 + 1).wrapping_mul(2654435761) | 1; let mut rnd = |n: usize| { s ^= s << 13; s ^= s >> 17; s ^= s << 5; (s >> 8) as usize % n }; let dir = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]; let (mut site, mut kind): (Vec<([i32; 3], i32)>, Vec<usize>) = (vec![([0; 3], 1)], vec![2]); let want = 3 + rnd(14); // kind: index in ELEMENTS
+    let step = |q: ([i32; 3], i32), d: [i32; 3]| (std::array::from_fn(|k| q.0[k] + d[k] * q.1), -q.1); for _ in 0..200 { if site.len() == want { break; } let i = rnd(site.len()); let used = |i: usize, site: &[([i32; 3], i32)]| dir.iter().filter(|d| site.contains(&step(site[i], **d))).count(); if used(i, &site) >= [4, 3, 2][kind[i] - 2] { continue; } let q = step(site[i], dir[rnd(4)]); if site.contains(&q) { continue; } site.push(q); kind.push([2, 2, 2, 2, 3, 4][rnd(6)]); let j = site.len() - 1; if used(j, &site) > 1 { site.pop(); kind.pop(); } }
+    let at = |q: [i32; 3]| q.map(|x| x as f32 * 0.889); let (mut elem, mut p) = (vec![], vec![]); let mut put = |e: &'static Element, x: V3| { elem.push(e); p.push([x[0], x[1], x[2], e.rvdw]); }; for (i, q) in site.iter().enumerate() { put(&ELEMENTS[kind[i]], at(q.0)); let mut free = [4, 3, 2][kind[i] - 2]; free -= dir.iter().filter(|d| site.contains(&step(*q, **d))).count().min(free); for d in dir { let h = step(*q, d); if free > 0 && !site.contains(&h) { free -= 1; put(&ELEMENTS[0], madd(at(q.0), sub(at(h.0), at(q.0)), 0.7)); } } }
+    let n = |s: &str| elem.iter().filter(|e| e.s == s).count(); let f: String = ["C", "H", "N", "O"].iter().map(|s| match n(s) { 0 => String::new(), 1 => s.to_string(), k => format!("{s}{k}") }).collect(); bonded(&f, elem, p)
+}
+fn show(v: &mut GraphView, m: &Mol) { v.set_pos(&m.p); v.set_points(&m.elem.iter().enumerate().map(|(i, e)| [i as u32, rgb(e.color)]).collect::<Vec<_>>()); v.set_sticks(&m.bonds.iter().map(|b| Stick { ci: rgb(m.elem[b[0]].color), cj: rgb(m.elem[b[1]].color), ..Stick::new(b[0], b[1], 0.12, 0) }).collect::<Vec<_>>()); }
+fn balls(m: &Mol) -> Vec<[f32; 4]> { m.p.iter().map(|q| [q[0], q[1], q[2], q[3] * 0.25]).collect() }
+
+fn main() {
+    let a: Vec<String> = std::env::args().skip(1).collect(); let val = |k: &str| a.iter().position(|s| s == k).map(|i| a[i + 1].clone()); let dir = a.iter().enumerate().find(|(i, s)| !s.starts_with("--") && (*i == 0 || !a[i - 1].starts_with("--"))).map(|x| x.1.clone()); let mut bad = vec![];
+    let mols: Vec<Mol> = match &dir { Some(d) => { let mut f: Vec<_> = std::fs::read_dir(d).unwrap_or_else(|e| panic!("{d}: {e}")).map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "xyz")).collect(); f.sort(); f.iter().filter_map(|p| { let n = p.file_stem().unwrap().to_string_lossy(); match std::fs::read_to_string(p).map_err(|e| format!("{n}: {e}")).and_then(|t| load(&t, &n)) { Ok(m) => Some(m), Err(e) => { bad.push(e); None } } }).collect() } None => (0..val("--n").map_or(2000, |s| s.parse().expect("--n N"))).map(invent).collect() }; assert!(!mols.is_empty(), "no molecules: {bad:?}");
+    let mut win = Window::from_args("slimgl: browser", 1200, 800); let gl = win.gl.clone(); let mut gui = Gui::new(&gl); let (mut small, mut large) = (GraphView::new(&gl, gui.font()), GraphView::new(&gl, gui.font())); small.point_scale = 0.25; large.point_scale = 0.25; large.label_size = 8.; let mut lines = Lines::new(&gl); let mut cam = Camera::new(); let mut tc = Camera::new(); tc.resize(1, 1);
+    let atlas = Rc::new(Atlas::new(&gl, [112, 112], 400, rgb(0x16191E))); let p = gui.window(&format!("{} molecules", mols.len()), 0, 0, 640); gui.dock(p, Side::Left, 730); let find = gui.text(p, "filter", ""); let info = gui.label(p, ""); let tiles = gui.tiles(p, &[], &atlas, 0, false); let mut shown: Vec<usize> = (0..mols.len()).collect(); let mut fresh = true; if !bad.is_empty() { let l = gui.window(&format!("{} files not read", bad.len()), 0, 0, 400); gui.dock(l, Side::Bottom, 130); let t = gui.list(l, &[], 0, false); for b in &bad { gui.push_line(t, b, 1000); } }
+    let mut sel = 0; let mut mods = 0;
+    while win.pump(!gui.needs_redraw() && !fresh) {
+        for e in std::mem::take(&mut win.events) { if let Event::KeyDown { mods: m, .. } | Event::KeyUp { mods: m, .. } = e { mods = m; } if !gui.handle(&e) { cam.handle(&e, mods); } }
+        for e in gui.events() { match e { Ev::Text(i, s) if i == find => { let s = s.to_lowercase(); shown = (0..mols.len()).filter(|&i| mols[i].name.to_lowercase().contains(&s)).collect(); atlas.clear(); sel = 0; fresh = true; } Ev::Select(i, k) if i == tiles => { sel = k; fresh = true; } _ => {} } }
+        if fresh { fresh = false; if gui.tiles_shown(tiles).is_empty() || !shown.get(sel).is_some_and(|_| gui.selected(tiles) == Some(sel)) { let n: Vec<&str> = shown.iter().map(|&i| mols[i].name.as_str()).collect(); gui.set_items(tiles, &n); if !shown.is_empty() { gui.select(tiles, sel); } }
+            cam.viewport(gui.free_rect()); if let Some(&i) = shown.get(sel) { let m = &mols[i]; show(&mut large, m); lines.clear(); for h in &m.hbonds { lines.dashed(xyz(m.p[h[0]]), xyz(m.p[h[1]]), 7, 2., rgb(0x40C070)); } lines.upload(); large.set_labels(m.elem.iter().enumerate().filter(|e| e.1.s != "H").map(|(i, e)| (i, e.s))); cam.align(&balls(m)); cam.zoom *= 1.25; gui.set_label(info, &format!("{} of {} shown; {}: {} atoms, {} bonds", shown.len(), mols.len(), m.name, m.p.len(), m.bonds.len())); } else { gui.set_label(info, "nothing found"); } }
+        let (t0, mut made) = (std::time::Instant::now(), 0); gui.draw_tiles(tiles, |i, r| { made += 1; let m = &mols[shown[i]]; show(&mut small, m); tc.viewport(r); tc.align(&balls(m)); small.draw(&tc); }); if made > 0 && win.is_offscreen() { unsafe { gl.glFinish() }; println!("{made} pictures drawn in {:.2} ms", t0.elapsed().as_secs_f32() * 1e3); }
+        cam.viewport(gui.free_rect()); win.begin(rgb(0x1C2026)); if !shown.is_empty() { large.draw(&cam); lines.draw(&cam); } gui.draw(); win.swap();
+    }
+}

@@ -46,3 +46,10 @@ mod tests {
         let k = mplace(q, 0.5, [0., 1., 0.]); let v = [b[0], b[1], b[2], 1.]; near(xyz(mvec(&mmul(&m, &k), v)), xyz(mvec(&m, mvec(&k, v))));
     }
 }
+
+/// Two unit vectors that form a right-handed frame with the unit vector `z`.
+pub fn across(z: V3) -> [V3; 2] { let x = unit(cross(z, if z[2].abs() < 0.8 { [0., 0., 1.] } else { [1., 0., 0.] })); [x, cross(z, x)] }
+/// Mean of points and their main directions, the longest first, right-handed. Jacobi rotations of the 3x3 covariance.
+#[track_caller] pub fn principal(p: &[[f32; 4]]) -> (V3, [V3; 3]) { assert!(!p.is_empty(), "principal(): no points"); let n = 1. / p.len() as f32; let c = mul(p.iter().fold([0.; 3], |s, q| add(s, xyz(*q))), n); let mut a = [[0f32; 3]; 3]; for q in p { let d = sub(xyz(*q), c); for i in 0..3 { for j in 0..3 { a[i][j] += d[i] * d[j] * n; } } }
+    let mut v = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]; for _ in 0..8 { for (i, j) in [(0, 1), (0, 2), (1, 2)] { if a[i][j].abs() < 1e-30 { continue; } let t = 0.5 * (2. * a[i][j]).atan2(a[j][j] - a[i][i]); let (s, k) = t.sin_cos(); for r in a.iter_mut() { (r[i], r[j]) = (k * r[i] - s * r[j], s * r[i] + k * r[j]); } let (x, y) = (a[i], a[j]); a[i] = std::array::from_fn(|q| k * x[q] - s * y[q]); a[j] = std::array::from_fn(|q| s * x[q] + k * y[q]); let (x, y) = (v[i], v[j]); v[i] = std::array::from_fn(|q| k * x[q] - s * y[q]); v[j] = std::array::from_fn(|q| s * x[q] + k * y[q]); } }
+    let mut o = [0, 1, 2]; o.sort_by(|&i, &j| a[j][j].total_cmp(&a[i][i])); let (x, y) = (unit(v[o[0]]), unit(v[o[1]])); (c, [x, y, cross(x, y)]) }

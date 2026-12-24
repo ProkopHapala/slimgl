@@ -33,6 +33,8 @@ impl DrawList {
     pub fn polyline(&mut self, p: impl IntoIterator<Item = [f32; 2]>, t: f32, c: u32) { let mut o: Option<[f32; 2]> = None; for q in p { if let Some(a) = o { self.line(a[0], a[1], q[0], q[1], t, c); } o = Some(q); } }
     /// Dashed line: `on` pixels drawn, `off` left out.
     pub fn dashed(&mut self, a: [f32; 2], b: [f32; 2], on: f32, off: f32, t: f32, c: u32) { let d = [b[0] - a[0], b[1] - a[1]]; let l = d[0].hypot(d[1]); assert!(on > 0. && off >= 0., "dashed: {on} on, {off} off"); let n = (l / (on + off)).ceil() as usize; for i in 0..n { let u = i as f32 * (on + off) / l; let v = (u + on / l).min(1.); self.line(a[0] + d[0] * u, a[1] + d[1] * u, a[0] + d[0] * v, a[1] + d[1] * v, t, c); } }
+    /// Part of a circle between two angles; y points down on the screen, so angles run clockwise. In drawings with their own coordinates it is zoomed.
+    pub fn arc(&mut self, x: f32, y: f32, r: f32, a0: f32, a1: f32, t: f32, c: u32) { let n = ((a1 - a0).abs() * 10.).ceil().max(1.) as usize; self.polyline((0..=n).map(|i| { let (s, k) = (a0 + (a1 - a0) * i as f32 / n as f32).sin_cos(); [x + r * k, y + r * s] }), t, c) }
     /// Cubic Bezier curve from p[0] to p[3], as `n` segments.
     pub fn bezier(&mut self, p: [[f32; 2]; 4], n: usize, t: f32, c: u32) { self.polyline((0..=n).map(|i| { let u = i as f32 / n as f32; let v = 1. - u; std::array::from_fn(|k| v * v * v * p[0][k] + 3. * v * u * (v * p[1][k] + u * p[2][k]) + u * u * u * p[3][k]) }), t, c); }
     /// Filled triangle. Edges are not antialiased, so neighbours join without a seam; draw a `polyline` around if it matters.
@@ -76,7 +78,7 @@ void main(){
   else if(k==2u){ vec2 h=b.zw*.5, d=abs(p-h)-h+e; a=clamp(.5-(length(max(d,0.))+min(max(d.x,d.y),0.)-e),0.,1.); }
   o=vec4(col.rgb,col.a*a); }";
 const IMG_VS: &str = "uniform vec4 r,V; void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1); vec2 px=r.xy+q*r.zw; gl_Position=vec4(px.x*V.x-1.,1.-px.y*V.y,0,1); }";
-const IMG_FS: &str = "uniform vec4 r,clip; uniform float H; uniform sampler2D T; out vec4 o; void main(){ vec2 px=vec2(gl_FragCoord.x,H-gl_FragCoord.y); if(px.x<clip.x||px.y<clip.y||px.x>clip.z||px.y>clip.w) discard; ivec2 i=ivec2(px-r.xy); o=texelFetch(T,ivec2(i.x,textureSize(T,0).y-1-i.y),0); }";
+const IMG_FS: &str = "uniform vec4 r,clip; uniform float H; uniform sampler2D T; uniform ivec2 S; out vec4 o; void main(){ vec2 px=vec2(gl_FragCoord.x,H-gl_FragCoord.y); if(px.x<clip.x||px.y<clip.y||px.x>clip.z||px.y>clip.w) discard; ivec2 i=ivec2(px-r.xy)+S; o=texelFetch(T,ivec2(i.x,textureSize(T,0).y-1-i.y),0); }";
 
 pub const NO_CLIP: [f32; 4] = [-1e9, -1e9, 1e9, 1e9];
 
@@ -101,5 +103,8 @@ impl Draw2 {
     /// Draw a list once (immediate mode).
     pub fn once(&mut self, d: &DrawList) { self.live.set(d); self.draw(&self.live, [0.; 2], NO_CLIP); }
     /// Copy an image 1:1 to whole-pixel position `at`. Opaque copies do not blend.
-    pub fn image(&self, t: &Tex, at: [f32; 2], clip: [f32; 4], opaque: bool) { let (_, w, h) = self.gl.current_fbo(); self.gl.viewport([0, 0, w, h]); self.gl.state(false, false, if opaque { Blend::Off } else { Blend::Premul }, false); t.bind(0); self.img.bind().v4("V", [2. / w as f32, 2. / h as f32, 0., 0.]).v4("r", [at[0].round(), at[1].round(), t.w as f32, t.h as f32]).v4("clip", clip).f("H", h as f32); self.quad.strips(4, 1); }
+    pub fn image(&self, t: &Tex, at: [f32; 2], clip: [f32; 4], opaque: bool) { self.copy(t, [0, 0, t.w, t.h], at, clip, opaque) }
+    /// Copy the opaque rectangle `src` (x, y, w, h, y down) of an image.
+    pub fn part(&self, t: &Tex, src: [i32; 4], at: [f32; 2], clip: [f32; 4]) { self.copy(t, src, at, clip, true) }
+    fn copy(&self, t: &Tex, src: [i32; 4], at: [f32; 2], clip: [f32; 4], opaque: bool) { let (_, w, h) = self.gl.current_fbo(); self.gl.viewport([0, 0, w, h]); self.gl.state(false, false, if opaque { Blend::Off } else { Blend::Premul }, false); t.bind(0); self.img.bind().v4("V", [2. / w as f32, 2. / h as f32, 0., 0.]).v4("r", [at[0].round(), at[1].round(), src[2] as f32, src[3] as f32]).i2("S", [src[0], src[1]]).v4("clip", clip).f("H", h as f32); self.quad.strips(4, 1); }
 }
