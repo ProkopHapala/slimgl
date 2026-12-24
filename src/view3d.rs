@@ -70,18 +70,20 @@ impl Camera {
         Event::Wheel { dy, .. } => { self.zoom = (self.zoom * 0.9f32.powf(dy)).clamp(self.radius * 1e-4, self.radius * 1e3); true }
         Event::KeyDown { key, .. } if key == b'p' as i32 => { self.persp = !self.persp; true }
         _ => false } }
-    pub(crate) fn set(&self, gl: &Gl, s: &Shader) { gl.viewport([self.x, self.y, self.w, self.h].map(|x| x as i32)); if let Some(l) = gl.layer.get() { gl.bind_id(6, l[0]); gl.bind_id(7, l[1]); } s.bind().f("Lm", gl.layer.get().is_some() as i32 as f32).i("Lp", 6).i("Ls", 7).m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
+    pub(crate) fn set(&self, gl: &Gl, s: &Shader) { gl.viewport([self.x, self.y, self.w, self.h].map(|x| x as i32)); if let Some(l) = gl.layer.get() { gl.bind_id(6, l[0]); gl.bind_id(7, l[1]); } let mut cut = [-f32::MAX, f32::MAX, gl.layer.get().is_some() as i32 as f32]; if let (Some((r, z)), None) = (gl.slab.get(), gl.layer.get()) { cut = [r[0], r[1], (z != 0) as i32 as f32]; if z != 0 { gl.bind_id(7, z); } assert!(s.at("Slab") >= 0, "Slabs::draw: this kind of thing would be drawn once for every slab; only Solids, Rounds, Patches, Quads and March belong there, draw the rest before"); } s.bind().v3("Slab", cut).f("Lm", gl.layer.get().is_some() as i32 as f32).i("Lp", 6).i("Ls", 7).m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
 }
 #[allow(unused)] use sys::RIGHT;
 
 pub(crate) const COM: &str = "
-uniform mat4 VP; uniform vec3 Eye,Fwd,Rt,Up; uniform vec4 Vp;
+uniform mat4 VP; uniform vec3 Eye,Fwd,Rt,Up; uniform vec4 Vp; uniform vec3 Slab;
 vec3 dirTo(vec3 p){ return Vp.z>.5?normalize(p-Eye):Fwd; }
 float shade(vec3 n){ vec3 v=vec3(dot(n,Rt),dot(n,Up),-dot(n,Fwd)); return .35+.65*max(dot(v,vec3(.30,.50,.81)),0.); }
-vec4 unpack(uint c){ return vec4(c>>16&255u,c>>8&255u,c&255u,c>>24)/255.; }\n";
+vec4 unpack(uint c){ return vec4(c>>16&255u,c>>8&255u,c&255u,c>>24)/255.; }
+/* gl_Position of a corner p of a box whose nearest point lies t beyond o along the view (t < 0: before it): at the depth of that point, so that `hidden` can reject pixels at once. Outside of the picture if the box belongs to another slab, see `Slabs`. */
+vec4 place(vec3 p,vec3 o,float t){ t-=1e-3*abs(t); float s=dot(Fwd,o)+t; if(s<Slab.x||s>=Slab.y) return vec4(2,2,2,1); vec4 v=VP*vec4(p,1), n=VP*vec4(o+Fwd*t,1); v.z=v.w*(n.w>0.?clamp(n.z/n.w-1e-6,-1.,1.):-1.); return v; }\n";
 pub(crate) const POS: &str = "uniform sampler2D P,Q; vec4 at(sampler2D t,int i){ return texelFetch(t,ivec2(i&1023,i>>10),0); }\n";
 // While `Layers` draws (Lm = 1): only what lies behind the previous layer (Lp) and in front of the solid things (Ls). The same surface gives exactly the same depth in every pass, so no tolerance is needed.
-pub(crate) const LAYER: &str = "uniform sampler2D Lp,Ls; uniform float Lm; float was(){ return Lm>.5?texelFetch(Lp,ivec2(gl_FragCoord.xy),0).r:-1.; } void layer(float z){ if(Lm>.5&&(z<=was()||z>=texelFetch(Ls,ivec2(gl_FragCoord.xy),0).r)) discard; }\n";
+pub(crate) const LAYER: &str = "uniform sampler2D Lp,Ls; uniform float Lm; /* first thing in main: is all of the box behind what is there already? */ void hidden(){ if(Slab.z>.5&&gl_FragCoord.z>=texelFetch(Ls,ivec2(gl_FragCoord.xy),0).r) discard; } float was(){ return Lm>.5?texelFetch(Lp,ivec2(gl_FragCoord.xy),0).r:-1.; } void layer(float z){ if(Lm>.5&&(z<=was()||z>=texelFetch(Ls,ivec2(gl_FragCoord.xy),0).r)) discard; }\n";
 pub(crate) const ZOUT: &str = "float zof(vec3 h){ vec4 c=VP*vec4(h,1); return c.w<=0.?-1.:c.z/c.w*.5+.5; } void setDepth(vec3 h){ float z=zof(h); if(z<0.||z>1.) discard; layer(z); gl_FragDepth=z; }\n";
 
 const PXW: &str = "float pxw(vec4 h){ return (VP*vec4(Up,0)).y*.5*Vp.y/h.w; }\n"; // pixels per world unit at a clip-space point

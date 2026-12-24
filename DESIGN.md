@@ -361,6 +361,32 @@ With thousands of small triangles the corners cost more than the pixels, so the 
 
 **What did not work:** the quartic whenever Newton ends outside (twice the time, wrong layers in glass); bringing Newton back into the triangle (more holes); two shaders for the general solver, as in 5.7. Here drawing everything twice cost more than the smaller shader saved (8836 triangles on Intel: 1.7 instead of 0.9 ms).
 
+### 5.9 Hidden pixels of ray-traced things (`Slabs`)
+
+A shape met by the ray is a box whose shader finds the point and then writes its depth. The graphics card normally skips hidden pixels *before* the shader, but here it learns the depth only afterwards, so it computes everything. Writing the depth costs almost nothing in itself; the lost rejection costs up to 5x.
+
+**How it works.** The scene is drawn in a few slabs from near to far, always from the same buffers. The vertex shader drops parts that belong to another slab, so nothing is sorted or uploaded. After each slab the depth is copied into a texture. The box is placed at the depth of its nearest corner, so one read at the start of the fragment shader tells whether the part can be visible at all. Inside `Layers` the same test rejects glass behind solid things.
+
+```rust
+slabs.draw(&cam, || { solids.draw(&cam); rounds.draw(&cam); });   // slabs = Slabs::new(&gl, 4)
+```
+
+The slabs divide the ball `cam.center`, `cam.radius`, so these should fit the scene. Things that do not support slabs panic there, because they would be drawn several times. Draw them before; what is drawn before hides things from the second slab on.
+
+**Time** in ms at 1280x800, 40 randomly turned tori per layer (`examples/bench.rs`), Intel / NVIDIA GTX 1650:
+
+| | at once | 2 slabs | 4 slabs | 8 slabs |
+|---|---|---|---|---|
+| 1 layer (nothing hidden) | 2.1 / 0.6 | 2.3 / 0.7 | 2.5 / 0.8 | 3.1 / 1.1-1.6 |
+| 3 layers | 6.3 / 2.1-3.0 | 4.9 / 1.7-2.2 | 3.9 / 1.5-1.7 | 4.5 / 1.8-2.0 |
+| 12 layers | 25 / 8.5 | 15 / 5.0 | 10.0 / 3.7 | 8.2 / 3.3 |
+
+So 4 slabs are a good start, and scenes where little is hidden should be drawn directly.
+
+**Checked:** solids, rounds, patches, spline pieces and a marched ball cutting through each other, 24 views, 1, 4 and 9 slabs, both GPUs and GL 3.3: not one depth differs from drawing at once. At most 4 pixels per view change colour, where two parts have exactly the same depth and the first one drawn wins.
+
+**What did not work:** `depth_greater` (GL_ARB_conservative_depth), the official way to tell the card that the depth only grows: no gain on either card.
+
 ## 6. Existing code to reuse
 
 The full inventory (Rust, C++, web, Python), with the status of each part, is in [RELATED_PROJECTS.md](RELATED_PROJECTS.md), together with the programs that should finally use slimgl.

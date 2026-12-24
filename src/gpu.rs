@@ -26,7 +26,7 @@ gl! { Fns;
 gl! { ComputeFns; glBindBufferBase(t:u32,i:u32,b:u32); glDispatchCompute(x:u32,y:u32,z:u32); glMemoryBarrier(b:u32); glBindImageTexture(u:u32,t:u32,l:i32,y:u8,k:i32,a:u32,f:u32); }
 
 /// GL functions + context + the little state we track. Shared as `Rc<Gl>`; every GL object keeps it alive.
-pub struct Gl { fns: Fns, compute: Option<ComputeFns>, fbo: Cell<(u32, i32, i32)>, view: Cell<[i32; 4]>, /** while `Layers` draws: depth of the previous layer and of the solid things */ pub(crate) layer: Cell<Option<[u32; 2]>>, pub version: (i32, i32), pub renderer: String, _ctx: Context }
+pub struct Gl { fns: Fns, compute: Option<ComputeFns>, fbo: Cell<(u32, i32, i32)>, view: Cell<[i32; 4]>, /** while `Layers` draws: depth of the previous layer and of the solid things */ pub(crate) layer: Cell<Option<[u32; 2]>>, /** while `Slabs` draws: range of distances along the view, and the depth of what is drawn already */ pub(crate) slab: Cell<Option<([f32; 2], u32)>>, pub version: (i32, i32), pub renderer: String, _ctx: Context }
 impl Deref for Gl { type Target = Fns; #[inline(always)] fn deref(&self) -> &Fns { &self.fns } }
 
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Blend { Off, Alpha, Premul, Add, /** behind what is already there; premultiplied */ Under }
@@ -36,7 +36,7 @@ impl Gl {
         let f = Fns::load(); let (mut a, mut b) = (0, 0); f.glGetIntegerv(0x821B, &mut a); f.glGetIntegerv(0x821C, &mut b);
         let compute = if (a, b) >= (4, 3) { Some(ComputeFns::load()) } else { None }; // by version: GLX returns non-null pointers even for unsupported functions
         let renderer = CStr::from_ptr(f.glGetString(0x1F01)).to_string_lossy().into_owned();
-        Gl { fns: f, compute, fbo: Cell::new((0, w, h)), view: Cell::new([0, 0, w, h]), layer: Cell::new(None), version: (a, b), renderer, _ctx: ctx }
+        Gl { fns: f, compute, fbo: Cell::new((0, w, h)), view: Cell::new([0, 0, w, h]), layer: Cell::new(None), slab: Cell::new(None), version: (a, b), renderer, _ctx: ctx }
     } }
     pub fn has_compute(&self) -> bool { self.compute.is_some() }
     fn cf(&self) -> &ComputeFns { self.compute.as_ref().unwrap_or_else(|| panic!("compute shaders need OpenGL 4.3, this context is {}.{} on {}; test gl.has_compute() first", self.version.0, self.version.1, self.renderer)) }
@@ -93,7 +93,7 @@ impl Shader {
     } }
     pub fn bind(&self) -> &Self { unsafe { self.gl.glUseProgram(self.id) }; self }
     // A uniform the compiler optimized away has location -1, which GL ignores by definition.
-    fn at(&self, n: &'static str) -> i32 { let mut l = self.loc.borrow_mut(); if let Some(x) = l.iter().find(|x| x.0 == n) { return x.1; } let c = CString::new(n).unwrap(); let i = unsafe { self.gl.glGetUniformLocation(self.id, c.as_ptr()) }; l.push((n, i)); i }
+    pub(crate) fn at(&self, n: &'static str) -> i32 { let mut l = self.loc.borrow_mut(); if let Some(x) = l.iter().find(|x| x.0 == n) { return x.1; } let c = CString::new(n).unwrap(); let i = unsafe { self.gl.glGetUniformLocation(self.id, c.as_ptr()) }; l.push((n, i)); i }
     pub fn i(&self, n: &'static str, v: i32) -> &Self { unsafe { self.gl.glUniform1i(self.at(n), v) }; self }
     pub fn i2(&self, n: &'static str, v: [i32; 2]) -> &Self { unsafe { self.gl.glUniform2i(self.at(n), v[0], v[1]) }; self }
     pub fn f(&self, n: &'static str, v: f32) -> &Self { unsafe { self.gl.glUniform1f(self.at(n), v) }; self }

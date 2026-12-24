@@ -31,10 +31,10 @@ float smin(float a,float b,float k){ float h=max(k-abs(a-b),0.)/k; return min(a,
 vec4 join(vec4 a,vec4 b){ return a.w<b.w?a:b; }
 vec4 melt(vec4 a,vec4 b,float k){ return vec4(mix(b.rgb,a.rgb,clamp(.5+.5*(b.w-a.w)/k,0.,1.)),smin(a.w,b.w,k)); }\n";
 
-const MARCH_V: &str = "uniform vec3 Lo,Hi; out vec3 wp; void main(){ int b=1<<gl_VertexID; vec3 k=vec3((0x287a&b)!=0,(0x02af&b)!=0,(0x31e3&b)!=0); wp=mix(Lo,Hi,k); gl_Position=VP*vec4(wp,1); }";
+const MARCH_V: &str = "uniform vec3 Lo,Hi; out vec3 wp; void main(){ int b=1<<gl_VertexID; vec3 k=vec3((0x287a&b)!=0,(0x02af&b)!=0,(0x31e3&b)!=0); wp=mix(Lo,Hi,k); vec3 e=min(Fwd*(Hi-Lo),0.); gl_Position=place(wp,Lo,e.x+e.y+e.z); }";
 // The back faces of the box start the pixels, so it also works with the eye inside. Accuracy is a fraction of a pixel at the depth reached.
 const MARCH_F: &str = "in vec3 wp; uniform vec3 Lo,Hi; uniform float Relax; uniform int Steps; uniform float Al; out vec4 o;
-void main(){ vec3 d=dirTo(wp), a=(Lo-wp)/d, b=(Hi-wp)/d, m=min(a,b); float far=Vp.z>.5?length(wp-Eye):1e30, t=max(max(max(m.x,m.y),m.z),-far), px=Vp.w; vec4 c; float z=was(), side=1.; bool away=true;
+void main(){ hidden(); vec3 d=dirTo(wp), a=(Lo-wp)/d, b=(Hi-wp)/d, m=min(a,b); float far=Vp.z>.5?length(wp-Eye):1e30, t=max(max(max(m.x,m.y),m.z),-far), px=Vp.w; vec4 c; float z=was(), side=1.; bool away=true;
   if(z>=1.) discard; if(z>0.){ z=z*2.-1.; vec4 u=VP*vec4(wp,1), v=VP*vec4(d,0); t=max(t,(z*u.w-u.z)/(v.z-z*v.w)); if(Vp.z>.5) px=Vp.w*(far+t)*Pd; t+=px*.5; away=false; } /* `Layers`: on from the previous surface, but first clearly away from it, to either side */
  
   for(int i=0;;i++){ if(t>0.||i>=Steps) discard; vec3 p=wp+d*t; if(Vp.z>.5) px=Vp.w*(far+t)*Pd; c=map(p); if(!away){ if(abs(c.w)<px*.05){ t+=px*.5; continue; } away=true; side=sign(c.w); } c.w*=side; if(c.w<px*.05) break; t+=c.w*Relax; }

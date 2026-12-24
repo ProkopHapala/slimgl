@@ -53,7 +53,7 @@ fn roots(k: &[f64]) -> Vec<f64> { if k.len() < 2 { return vec![]; } let f = |s: 
 
 const V: &str = "layout(location=0) in vec4 o; layout(location=1) in vec4 x; layout(location=2) in vec4 y; layout(location=3) in vec4 z; layout(location=4) in vec4 w; layout(location=5) in vec4 a; layout(location=6) in vec4 c; layout(location=7) in vec4 b; layout(location=8) in vec4 l;
 out vec3 wp; flat out vec4 col; flat out mat3 M; flat out vec3 O; flat out vec4 fw,fa,fc,fb,fl; flat out int kind;
-void main(){ int k=1<<gl_VertexID; vec3 q=vec3((0x287a&k)!=0,(0x02af&k)!=0,(0x31e3&k)!=0)*2.-1.; mat3 A=mat3(x.xyz,y.xyz,z.xyz); if(determinant(A)<0.) q.x=-q.x; wp=o.xyz+A*q; M=inverse(A); O=o.xyz; col=unpack(floatBitsToUint(o.w)); fw=w; fa=a; fc=c; fb=b; fl=vec4(l.xyz,x.w); kind=int(y.w); gl_Position=VP*vec4(wp,1); }";
+void main(){ int k=1<<gl_VertexID; vec3 q=vec3((0x287a&k)!=0,(0x02af&k)!=0,(0x31e3&k)!=0)*2.-1.; mat3 A=mat3(x.xyz,y.xyz,z.xyz); if(determinant(A)<0.) q.x=-q.x; wp=o.xyz+A*q; M=inverse(A); O=o.xyz; col=unpack(floatBitsToUint(o.w)); fw=w; fa=a; fc=c; fb=b; fl=vec4(l.xyz,x.w); kind=int(y.w); gl_Position=place(wp,o.xyz,-abs(dot(Fwd,x.xyz))-abs(dot(Fwd,y.xyz))-abs(dot(Fwd,z.xyz))); }";
 /// Roots in 0..1 of k[0] + k[1] s + .. + k[4] s^4, in order: each lies between two extremes, those between the roots of the second derivative.
 pub(crate) const ROOTS: &str = "float k[5];
 float f4(float s){ return (((k[4]*s+k[3])*s+k[2])*s+k[1])*s+k[0]; } float f3(float s){ return ((4.*k[4]*s+3.*k[3])*s+2.*k[2])*s+k[1]; } float f2(float s){ return (12.*k[4]*s+6.*k[3])*s+2.*k[2]; }
@@ -64,7 +64,7 @@ int roots(out vec4 r,float touch){ /* touch>0: also places where f only comes th
 // f along the ray is a polynomial of degree 4 in s, 0 at the entry of the cube and 1 at the exit. Its first root is found between the roots of its derivative,
 // those between the roots of the second derivative (after C. Yuksel, High-Performance Polynomial Root Finding): no special cases, exact enough in 32 bits.
 const F: &str = "in vec3 wp; flat in vec4 col; flat in mat3 M; flat in vec3 O; flat in vec4 fw,fa,fc,fb,fl; flat in int kind; out vec4 o; float T,Was; vec3 D3; bool take(float s){ return Was<0.||zof(wp+D3*(T*(1.-s)))>Was; } /* behind the previous layer? */
-void main(){ vec3 d=dirTo(wp), e=M*(wp-O), g=M*d, a=(-1.-e)/g, b=(1.-e)/g, m=min(a,b); float t=max(max(m.x,m.y),m.z); vec3 n=t==m.x?vec3(-sign(g.x),0,0):t==m.y?vec3(0,-sign(g.y),0):vec3(0,0,-sign(g.z)); if(Vp.z>.5) t=max(t,-length(wp-Eye)); if(t>=0.) discard;
+void main(){ hidden(); vec3 d=dirTo(wp), e=M*(wp-O), g=M*d, a=(-1.-e)/g, b=(1.-e)/g, m=min(a,b); float t=max(max(m.x,m.y),m.z); vec3 n=t==m.x?vec3(-sign(g.x),0,0):t==m.y?vec3(0,-sign(g.y),0):vec3(0,0,-sign(g.z)); if(Vp.z>.5) t=max(t,-length(wp-Eye)); if(t>=0.) discard;
   vec3 p=e+g*t, q=-g*t; bool open=(kind&1)!=0; /* p + q s */
   k[0]=dot(((fa.xyz*p+fc.xyz)*p+fb.xyz)*p+fl.xyz,p)+fl.w; k[1]=dot(((4.*fa.xyz*p+3.*fc.xyz)*p+2.*fb.xyz)*p+fl.xyz,q); k[2]=dot((6.*fa.xyz*p+3.*fc.xyz)*p+fb.xyz,q*q); k[3]=dot(4.*fa.xyz*p+fc.xyz,q*q*q); k[4]=dot(fa.xyz,q*q*q*q);
   float w0=dot(fw.xyz,p*p)+fw.w, w1=2.*dot(fw.xyz,p*q), w2=dot(fw.xyz,q*q); k[0]+=w0*w0; k[1]+=2.*w0*w1; k[2]+=w1*w1+2.*w0*w2; k[3]+=2.*w1*w2; k[4]+=w2*w2;

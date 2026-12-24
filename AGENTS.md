@@ -19,6 +19,7 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 - No GL object creation and no needless allocation in the frame loop.
 - Each draw sets the state it needs through `gl.state(..)`.
 - 3D draw order: solid, then lines, then translucent.
+- A new shape met by the ray calls `place(..)` in the vertex shader and `hidden()` first in the fragment shader (DESIGN.md 5.9).
 
 ## Checking
 - `cargo test --release` after every change (one 3D check alone: `cargo test --release --test checks -- sheets`). `tests/checks.rs` prints real numbers; when one is wrong, find the cause. Do not loosen the limit.
@@ -50,6 +51,6 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 | `src/scene.rs` | `Scene`: tree of groups with pivots |
 | `src/bind.rs` | `Binds`: sliders and formulas tied to named numbers while the program runs |
 | `src/curve.rs` | `Curve`: splines to edit and to travel along |
-| `src/layers.rs` | `Layers`: transparency in the right order; `Edges`: smooth outlines |
+| `src/layers.rs` | `Layers`: transparency in the right order; `Edges`: smooth outlines; `Slabs`: hidden pixels of ray-traced things rejected early |
 | `src/files.rs` | file dialog made of ordinary widgets |
 | `src/font.bin` | made by `probes/fontgen/sdf.py` |

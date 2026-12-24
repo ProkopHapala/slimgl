@@ -1,5 +1,5 @@
 //! Passes over a finished 3D picture: `Layers` = correct transparency of everything, whatever the order; `Edges` = smooth outlines of everything.
-use crate::gpu::*;
+use crate::{gpu::*, math::*, view3d::Camera};
 use std::rc::Rc;
 
 const TOP: &str = "uniform sampler2D T; out vec4 o; void main(){ vec4 c=texelFetch(T,ivec2(gl_FragCoord.xy),0); o=vec4(c.rgb*c.a,c.a); }";
@@ -12,10 +12,20 @@ pub struct Layers { gl: Rc<Gl>, a: [Target; 2], solid: Tex, sum: Target, top: Sh
 impl Layers {
     pub fn new(gl: &Rc<Gl>, n: usize) -> Layers { let (_, w, h) = gl.current_fbo(); let t = |d| Target::new(gl, w, h, d); Layers { gl: gl.clone(), a: [t(true), t(true)], solid: Tex::new::<f32>(gl, w, h, DEPTH, None), sum: t(false), top: Shader::new(gl, FULL, TOP), put: Shader::new(gl, FULL, PUT), none: Empty::new(gl), n } }
     /// `f` draws all translucent things, in any order; it is called once for each layer.
-    pub fn draw(&mut self, mut f: impl FnMut()) { let gl = &self.gl; let (id, w, h) = gl.current_fbo(); if (self.sum.w, self.sum.h) != (w, h) { *self = Layers::new(&gl.clone(), self.n); } let gl = &self.gl;
+    pub fn draw(&mut self, mut f: impl FnMut()) { let gl = &self.gl; assert!(gl.slab.get().is_none(), "Layers::draw inside Slabs::draw: draw glass after everything solid"); let (id, w, h) = gl.current_fbo(); if (self.sum.w, self.sum.h) != (w, h) { *self = Layers::new(&gl.clone(), self.n); } let gl = &self.gl;
         self.solid.copy(); self.sum.bind(); gl.clear(0); self.a[1].bind(); gl.clear_depth(0.);
         for k in 0..self.n { let (cur, prev) = (&self.a[k & 1], &self.a[1 - (k & 1)]); cur.bind(); gl.clear(0); gl.layer.set(Some([prev.depth.as_ref().unwrap().id, self.solid.id])); f(); gl.layer.set(None); self.sum.bind(); gl.state(false, false, Blend::Under, false); cur.color.bind(0); self.top.bind().i("T", 0); self.none.strips(4, 1); }
         gl.bind_fbo(id, w, h); gl.state(false, false, Blend::Premul, false); self.sum.color.bind(0); self.put.bind().i("T", 0); self.none.strips(4, 1); }
+}
+
+/// Saves work on hidden pixels of everything met by the ray (`Solids`, `Rounds`, `Patches`, `Quads`, `March`): the scene is drawn in `n` slabs from near to far, and a pixel whose part begins behind what is
+/// already there stops at once. The graphics card cannot do this itself, because it learns the depth only from the finished shader. Worth it when many things hide each other, see DESIGN.md 5.9.
+pub struct Slabs { gl: Rc<Gl>, z: Tex, /** number of slabs */ pub n: usize }
+impl Slabs {
+    pub fn new(gl: &Rc<Gl>, n: usize) -> Slabs { assert!(n > 0, "Slabs: none"); let (_, w, h) = gl.current_fbo(); Slabs { gl: gl.clone(), z: Tex::new::<f32>(gl, w, h, DEPTH, None), n } }
+    /// `f` draws the things, in any order; it is called once for each slab. The slabs divide the ball `cam.center`, `cam.radius`. Draw other solid things before.
+    pub fn draw(&mut self, cam: &Camera, mut f: impl FnMut()) { assert!(self.gl.layer.get().is_none() && self.gl.slab.get().is_none(), "Slabs::draw inside Layers::draw or Slabs::draw"); let (_, w, h) = self.gl.current_fbo(); if (self.z.w, self.z.h) != (w, h) { *self = Slabs::new(&self.gl.clone(), self.n); }
+        let (m, step) = (dot(cam.fwd(), cam.center) - cam.radius, 2. * cam.radius / self.n as f32); for k in 0..self.n { if k > 0 { self.z.copy(); } let r = [if k == 0 { -f32::MAX } else { m + k as f32 * step }, if k + 1 == self.n { f32::MAX } else { m + (k + 1) as f32 * step }]; self.gl.slab.set(Some((r, if k > 0 { self.z.id } else { 0 }))); f(); } self.gl.slab.set(None); }
 }
 
 // Finds edges by brightness, walks along each to both ends and mixes the two sides as much as the true edge covers the pixel (after FXAA 3.11, T. Lottes).

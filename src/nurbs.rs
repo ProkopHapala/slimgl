@@ -47,7 +47,7 @@ impl Inst { fn new(q: &Quad, c: &[Cone; 2]) -> Inst { let x = cross(c[0].mean, c
 
 // Drawn twice: pieces that every ray meets at most once by a small, fast shader (`steep`: true at all corners of the box, so everywhere inside), the few others, mostly at outlines, by one that also searches for a second hit.
 const V: &str = "layout(location=0) in vec4 a; layout(location=1) in vec4 e; layout(location=2) in vec4 f; layout(location=3) in vec4 g; layout(location=4) in vec4 n; out vec3 wp; flat out vec4 col; flat out vec4 ns; flat out int id; uniform float Side;
-void main(){ bool steep=true; float sg=0.; for(int i=0;i<8;i++){ vec3 q=a.xyz; if((i&1)!=0) q+=e.xyz; if((i&2)!=0) q+=f.xyz; if((i&4)!=0) q+=g.xyz; float t=dot(dirTo(q),n.xyz); if(i==0) sg=sign(t); steep=steep&&t*sg>e.w; } if(steep==(Side>.5)){ gl_Position=vec4(2,2,2,1); return; } int b=1<<gl_VertexID; wp=a.xyz; if((0x287a&b)!=0) wp+=e.xyz; if((0x02af&b)!=0) wp+=f.xyz; if((0x31e3&b)!=0) wp+=g.xyz; col=unpack(floatBitsToUint(a.w)); ns=vec4(n.xyz,e.w); id=gl_InstanceID*16; gl_Position=VP*vec4(wp,1); }";
+void main(){ bool steep=true; float sg=0.; for(int i=0;i<8;i++){ vec3 q=a.xyz; if((i&1)!=0) q+=e.xyz; if((i&2)!=0) q+=f.xyz; if((i&4)!=0) q+=g.xyz; float t=dot(dirTo(q),n.xyz); if(i==0) sg=sign(t); steep=steep&&t*sg>e.w; } if(steep==(Side>.5)){ gl_Position=vec4(2,2,2,1); return; } int b=1<<gl_VertexID; wp=a.xyz; if((0x287a&b)!=0) wp+=e.xyz; if((0x02af&b)!=0) wp+=f.xyz; if((0x31e3&b)!=0) wp+=g.xyz; col=unpack(floatBitsToUint(a.w)); ns=vec4(n.xyz,e.w); id=gl_InstanceID*16; gl_Position=place(wp,a.xyz,min(0.,dot(Fwd,e.xyz))+min(0.,dot(Fwd,f.xyz))+min(0.,dot(Fwd,g.xyz))); }";
 // Two planes through the ray of this pixel, applied to the weighted control points, leave two numbers per point: X and Y. The ray meets the surface where both polynomials are 0.
 // The planes come from the pixel alone, so neighbouring patches see exactly the same ray and rounding is all that is left at their common edge (Er).
 const F: &str = "in vec3 wp; flat in vec4 col; flat in vec4 ns; flat in int id; uniform sampler2D T; uniform vec4 Vo; out vec4 o; mat4 Mx,My,Mz,Mw,X,Y; float Was,Tol,Rnd,best=2.; vec2 bp, old=vec2(9), old2=old;
@@ -67,7 +67,7 @@ void side(vec3 D,vec3 N,float s,float r){ Z=s*X+r*Y; H=s*Y-r*X; vec4 c=vec4(.125
   for(int i=0;i<2;i++){ vec2 a=q[2*i], m=q[2*i+1], b=q[2*i+2]; vec3 h=vec3(y[2*i],y[2*i+1],y[2*i+2]); float A=2.*(h.x+h.z-2.*h.y), C=4.*h.y-3.*h.x-h.z, w=sqrt(max(C*C-4.*A*h.x,1e-4*C*C)), k=-.5*(C>0.?C+w:C-w); vec2 x=clamp(vec2(k/A,h.x/k),-9.,9.);
     Start[2*i]=clamp(a+x.x*(4.*m-3.*a-b+x.x*2.*(a+b-2.*m)),-.2,1.2); Start[2*i+1]=clamp(a+x.y*(4.*m-3.*a-b+x.y*2.*(a+b-2.*m)),-.2,1.2); } Ns=4; } /* also beyond the ends: where a ray clips a corner of the piece they are only estimates */
 #endif
-void main(){ Was=was(); vec2 q=(gl_FragCoord.xy-Vo.xy)/Vo.zw*2.-1.; mat4 R=transpose(VP); vec4 a=R[0]-q.x*R[3], b=R[1]-q.y*R[3];
+void main(){ hidden(); Was=was(); vec2 q=(gl_FragCoord.xy-Vo.xy)/Vo.zw*2.-1.; mat4 R=transpose(VP); vec4 a=R[0]-q.x*R[3], b=R[1]-q.y*R[3];
   for(int j=0;j<4;j++) for(int i=0;i<4;i++){ int k=id+j*4+i; vec4 p=texelFetch(T,ivec2(k&1023,k>>10),0); Mx[j][i]=p.x; My[j][i]=p.y; Mz[j][i]=p.z; Mw[j][i]=p.w; }
   X=a.x*Mx+a.y*My+a.z*Mz+a.w*Mw; Y=b.x*Mx+b.y*My+b.z*Mz+b.w*Mw; vec4 c=vec4(.125,.375,.375,.125), dc=vec4(-.75,-.75,.75,.75), h=world(c,c), t=abs(h); Rnd=4e-7*max(dot(abs(a),t),dot(abs(b),t)); Tol=max(2e-2/Vo.w*abs(dot(R[3],h)),4.*Rnd);
   vec3 D=dirTo(wp); 

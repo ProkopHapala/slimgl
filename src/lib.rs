@@ -40,7 +40,7 @@ pub use files::FileDialog;
 pub use gizmo::{Gizmo, Step, Tool};
 pub use gpu::{Atlas, Gl, Shader, Target, Tex, VBuf};
 pub use gui::{Cache, Ev, Gui, Id, Side};
-pub use layers::{Edges, Layers};
+pub use layers::{Edges, Layers, Slabs};
 pub use scene::Scene;
 pub use sdf::March;
 pub use map::Map;
