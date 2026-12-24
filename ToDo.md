@@ -88,7 +88,7 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 - [ ] **Static maps from above and at limited tilt** (implemented: `Map`; `examples/world.rs`): no search along the ray, dense or sparse, tiles may be added and removed at any time
 - [ ] **Quadratic Bezier triangles** (implemented: `Patches`; `examples/shapes.rs`), also through corners with given normals
 - [ ] **Technical shapes** (implemented: `Rounds`, `turned`, `beveled`; `examples/shapes.rs`): flat faces, cylinders, cones, spheres and parts of tori, every corner with its own rounding
-- NURBS and B-spline surfaces: deferred by the user, design in DESIGN.md 5.7
+- [ ] **B-spline and NURBS surfaces** met by the ray: design in DESIGN.md 5.7
 - [ ] **Bounding boxes for picking and selecting** (implemented: `Bvh`). Measured per ray, tree against plain loop: 1000 spheres 0.3 / 2 us, 10,000: 0.4 / 21 us, 200,000: 1.1 / 418 us. Original condition: **only after a measurement** shows that the plain loop is too slow (`common/maps/kBoxes.h`, `FireCore/web/common_js/Buckets.js`)
 
 ## Milestone 5: GPU simulation
@@ -106,11 +106,18 @@ Details in DESIGN.md section 11. Only the user publishes, because a published ve
 - [ ] (implemented: `LICENSE-font`) Add the DejaVu font notice to the package
 - [ ] Confirm the origin of `examples/data/adenine-thymine.xyz`, or replace it (user). It is identical to `FireCore/cpp/common_resources/xyz/adenine-thymine.xyz`, committed there by the user on 2025-10-09
 - [ ] (implemented: https://github.com/ProkopHapala/slimgl) GitHub repository, `repository` in `Cargo.toml`
-- [ ] Screenshots in the README
-- [ ] Automatic build and tests on GitHub (needs a software GL driver such as llvmpipe)
+- [ ] **Screenshots in the README**, made by the demos themselves (`--shot`); first of these, because people choose a graphics library by its pictures
+- [ ] **Automatic build and tests on GitHub** for every push (needs a software GL driver such as llvmpipe)
 - [ ] Every public item documented
-- [ ] Try linking on Windows and macOS; read `gl_VertexID`, `texelFetch` and depth rules again for macOS GL 4.1
+- [ ] **Try linking on Windows and macOS** (nobody has yet); read `gl_VertexID`, `texelFetch` and depth rules again for macOS GL 4.1
 - [ ] `cargo publish --dry-run`, then publish (user)
+
+## Size of programs
+
+Measured 2026-12-24, DESIGN.md section 10. Unused modules cost nothing, so there is nothing to remove now.
+
+- [ ] Smaller release settings (`lto = "fat"`, `panic = "abort"`, `opt-level = 2`): 9 % less, no loss of speed seen in `bench`
+- [ ] Print the size of `hello` and `editor` in the checks on GitHub, so that growth is noticed
 
 ## Milestone 7: migrate programs
 

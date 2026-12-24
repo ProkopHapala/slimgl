@@ -408,6 +408,27 @@ Known gaps: without `Edges`, triangle meshes, solids and flat stick ends have ha
 
 **Budget:** full GUI + 3D app below 1.5 MB before domain code (now 0.65), clean build below 15 s (now 4.3 s with all examples).
 
+**What a program consists of** (2026-12-24, `hello` 698 KB, `editor` 851 KB; an empty Rust program is already 362 KB):
+
+| part of the code of `hello` | KB |
+|---|---|
+| Rust: printing the call stack after a panic | 179 |
+| Rust: numbers, text, sorting, rest | 137 |
+| `gui` | 84 |
+| `gpu`, `view3d`, `sys`, `draw` | 59 |
+
+The font adds 48 KB. Modules a program does not use are left out by the linker. Copies made by generics (monomorphization) are 22-26 KB in total, mostly inside Rust's own library, so replacing them by pointers would gain almost nothing.
+
+| settings | `hello` | `editor` |
+|---|---|---|
+| now (`lto = "thin"`, `opt-level = 3`) | 698 | 851 |
+| `lto = "fat"`, `panic = "abort"` | 647 | 779 |
+| the same, `opt-level = 2` | 634 | 766 |
+| the same, `opt-level = "s"` | 581 | 683 |
+| Rust's library linked dynamically | 310 | 457 |
+
+Times in `bench` are the same for all but the last (not measured), but it mostly copies data and waits for the GPU; loops such as isosurfaces may suffer from `"s"`. Dynamic linking needs exactly the same compiler version on every machine. These settings are read only from the `Cargo.toml` of the final program, not from the library.
+
 **Main risk:** growing into a general toolkit. A widget is added only when a real application needs it.
 
 ## 11. Publishing on crates.io
