@@ -29,6 +29,7 @@ mast.turned([0, 0, 0], [0, 0, 1], [[0, 0, 0], [0, 5, 1], [180, 5, 25], [210, 0, 
 let now = -1;
 let cam = camera();
 cam.radius = 2000;
+cam.turns = false;      // the slider tilts; the map cannot be seen from the side
 cam.fov = 0.3;
 
 fn change(s) {

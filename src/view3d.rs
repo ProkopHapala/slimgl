@@ -68,8 +68,9 @@ impl Camera {
     pub fn sees(&self, lo: V3, hi: V3) -> bool { let m = self.view_proj(); let mut out = 63u32; for i in 0..8 { let p: V3 = std::array::from_fn(|k| if i >> k & 1 != 0 { hi[k] } else { lo[k] }); let q: [f32; 4] = std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]); for k in 0..3 { if q[k] >= -q[3] { out &= !(1 << k); } if q[k] <= q[3] { out &= !(8 << k); } } } out == 0 }
     /// Size of one pixel in world units at the target.
     pub fn pixel(&self) -> f32 { 2. * self.zoom / self.h }
-    /// Rotate as if grabbing a sphere in the middle of the view.
-    pub fn drag(&mut self, a: [f32; 2], b: [f32; 2]) { let r = self.w.min(self.h) * 0.45; let f = |m: [f32; 2]| { let (x, y) = ((m[0] - self.x - self.w * 0.5 * (1. + self.shift_x)) / r, (self.y + self.h * 0.5 - m[1]) / r); let q = x * x + y * y; if q < 0.5 { [x, y, (1. - q).sqrt()] } else { unit([x, y, 0.5 / q.sqrt()]) } }; self.rot = qunit(qmul(self.rot, qarc(f(b), f(a)))); } // sphere blended into a hyperbola, so there is no kink at the rim
+    /// Rotate from pixel `a` to `b` as if rolling a ball under the hand: equally fast everywhere. Beside the ball, motion around the middle of the view rolls it.
+    pub fn drag(&mut self, a: [f32; 2], b: [f32; 2]) { let r = self.w.min(self.h) * 0.45; let m = [(0.5 * (a[0] + b[0]) - self.x - self.w * 0.5 * (1. + self.shift_x)) / r, (self.y + self.h * 0.5 * (1. - self.shift_y) - 0.5 * (a[1] + b[1])) / r]; let d = [(b[0] - a[0]) / r, (a[1] - b[1]) / r];
+        let l = m[0].hypot(m[1]).max(1e-6); let s = ((l - 1.) / 0.3).clamp(0., 1.); let round = s * (m[0] * d[1] - m[1] * d[0]) / l; let w = [d[1] - round * m[0] / l, -d[0] - round * m[1] / l, -round / l]; let n = norm(w); if n > 0. { self.rot = qunit(qmul(self.rot, qaxis(w, 1.25 * n))); } }
     pub fn pan(&mut self, dx: f32, dy: f32) { let s = self.pixel(); self.target = madd(madd(self.target, self.right(), -dx * s), self.up(), dy * s); }
     /// Default mouse: right drag rotates, middle drag (or shift + right) pans, wheel zooms, `p` toggles perspective. Left is free for the application. Returns true if used.
     pub fn handle(&mut self, e: &Event, mods: u16) -> bool { match *e {

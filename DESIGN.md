@@ -741,6 +741,8 @@ Done: the engine (`player/src/world.rs`), the functions for scripts (`api.rs`) a
 
 **For `flight`:** domes and clouds as objects of the engine, many copies (`Far`: trees), smoke, control by keys, `Steady`. Then the whole flight is a script.
 
+**Trackball** (reported by the user as working only sometimes): on the old ball, 40 pixels sideways turned the view by 8.4 degrees near its rim, but by 1.5 at the edge of a wide window. `Camera::drag` now rolls a ball under the hand, 8.0 degrees everywhere; only motion around the middle, outside the ball, still rolls the picture. A drag now belongs to whoever got the press: turning goes on above a panel, and a drag begun on a panel does not turn (`Gui::handle`). Behind an object the mouse turns the view around it and the wheel changes the distance. Check `trackball`.
+
 ### 13.7 Risk
 
 The list of functions for scripts grows into a second library to maintain. Rule: a function enters only when a demo needs it.
