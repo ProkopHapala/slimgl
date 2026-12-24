@@ -11,7 +11,7 @@ pub struct Camera {
     /// Bounding sphere of the scene; sets the depth range. Things further than two radii from the centre may be clipped.
     pub center: V3, pub radius: f32,
     /// Rectangle of the window the view is drawn into, see `viewport`.
-    pub x: f32, pub y: f32, pub w: f32, pub h: f32, /** moves the centre of the picture sideways, in half widths, e.g. beside a floating window */ pub shift_x: f32,
+    pub x: f32, pub y: f32, pub w: f32, pub h: f32, /** moves the centre of the picture sideways, in half widths, e.g. beside a floating window */ pub shift_x: f32, /** the same upwards, in half heights; `Steady` uses both */ pub shift_y: f32,
     /// Direction towards a sun fixed in the world, for scenes outdoors. `None`: the light moves with the camera, so everything seen is lit.
     pub sun: Option<V3>,
 }
@@ -19,7 +19,7 @@ pub struct Camera {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum View { Xy, Xz, Yz }
 impl Default for Camera { fn default() -> Self { Self::new() } }
 impl Camera {
-    pub fn new() -> Camera { Camera { target: [0.; 3], rot: [0., 0., 0., 1.], zoom: 10., persp: false, fov: 0.7, center: [0.; 3], radius: 10., x: 0., y: 0., w: 1., h: 1., shift_x: 0., sun: None } }
+    pub fn new() -> Camera { Camera { target: [0.; 3], rot: [0., 0., 0., 1.], zoom: 10., persp: false, fov: 0.7, center: [0.; 3], radius: 10., x: 0., y: 0., w: 1., h: 1., shift_x: 0., shift_y: 0., sun: None } }
     /// View along `-dir` with `up` roughly up.
     pub fn look(&mut self, dir: V3, up: V3) { let z = unit(dir); let x = unit(cross(up, z)); let q1 = if z[2] > -0.9999 { qarc([0., 0., 1.], z) } else { [0., 1., 0., 0.] }; let x1 = qrot(q1, [1., 0., 0.]); let a = dot(cross(x1, x), z).atan2(dot(x1, x)); self.rot = qunit(qmul(qaxis(z, a), q1)); }
     /// Look along an axis, from the other side if `back`. Keeps target, zoom and projection.
@@ -44,12 +44,12 @@ impl Camera {
     /// World to clip space, OpenGL depth -1..1. (`numtypes::Mat4f::ortho` maps depth to 0..1 for Vulkan/wgpu: do not mix them.)
     pub fn view_proj(&self) -> M4 {
         let (r, u, f, e, (n, z)) = (self.right(), self.up(), self.fwd(), self.eye(), self.near_far()); let view = [r[0], u[0], -f[0], 0., r[1], u[1], -f[1], 0., r[2], u[2], -f[2], 0., -dot(r, e), -dot(u, e), dot(f, e), 1.];
-        let a = self.w / self.h; let s = self.shift_x;
-        let proj = if self.persp { let c = 1. / (self.fov * 0.5).tan(); [c / a, 0., 0., 0., 0., c, 0., 0., -s, 0., -(z + n) / (z - n), -1., 0., 0., -2. * z * n / (z - n), 0.] } else { [1. / (a * self.zoom), 0., 0., 0., 0., 1. / self.zoom, 0., 0., 0., 0., -2. / (z - n), 0., s, 0., -(z + n) / (z - n), 1.] };
+        let a = self.w / self.h; let (s, t) = (self.shift_x, self.shift_y);
+        let proj = if self.persp { let c = 1. / (self.fov * 0.5).tan(); [c / a, 0., 0., 0., 0., c, 0., 0., -s, -t, -(z + n) / (z - n), -1., 0., 0., -2. * z * n / (z - n), 0.] } else { [1. / (a * self.zoom), 0., 0., 0., 0., 1. / self.zoom, 0., 0., 0., 0., -2. / (z - n), 0., s, t, -(z + n) / (z - n), 1.] };
         mmul(&proj, &view)
     }
     /// Ray through a window pixel: origin and unit direction.
-    pub fn ray(&self, x: f32, y: f32) -> (V3, V3) { let (x, y) = (x - self.x, y - self.y); let (nx, ny) = ((2. * x / self.w - 1. - self.shift_x) * self.w / self.h * self.zoom, (1. - 2. * y / self.h) * self.zoom); let o = madd(madd(self.eye(), self.right(), nx), self.up(), ny); if self.persp { (self.eye(), unit(sub(madd(o, self.fwd(), self.dist()), self.eye()))) } else { (o, self.fwd()) } }
+    pub fn ray(&self, x: f32, y: f32) -> (V3, V3) { let (x, y) = (x - self.x, y - self.y); let (nx, ny) = ((2. * x / self.w - 1. - self.shift_x) * self.w / self.h * self.zoom, (1. - 2. * y / self.h - self.shift_y) * self.zoom); let o = madd(madd(self.eye(), self.right(), nx), self.up(), ny); if self.persp { (self.eye(), unit(sub(madd(o, self.fwd(), self.dist()), self.eye()))) } else { (o, self.fwd()) } }
     /// Window pixel and depth (0..1) of a world point; `None` when behind the eye.
     pub fn project(&self, p: V3) -> Option<V3> { let c = mvec(&self.view_proj(), [p[0], p[1], p[2], 1.]); (c[3] > 0.).then(|| [self.x + (c[0] / c[3] + 1.) * 0.5 * self.w, self.y + (1. - c[1] / c[3]) * 0.5 * self.h, c[2] / c[3] * 0.5 + 0.5]) }
     /// Size of one pixel in world units at the depth of `p`.

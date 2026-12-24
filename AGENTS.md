@@ -42,7 +42,7 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 | `src/field.rs` | `Field`: heatmap, contours, surface, ground coloured by a piece of GLSL (`painted`); colour ramps |
 | `src/solid.rs` | `Solids`: quadrics and quartics drawn exactly |
 | `src/round.rs` | `Rounds`: turned parts and bevelled bodies with exact round edges |
-| `src/patch.rs` | `Patches`: quadratic Bezier triangles met by the ray, no mesh; `sheet`: smooth surfaces of them with uneven knots |
+| `src/patch.rs` | `Patches`: quadratic Bezier triangles met by the ray, no mesh, also coloured by a piece of GLSL (`painted`); `sheet`: smooth surfaces of them with uneven knots |
 | `src/nurbs.rs` | `Quads`: B-spline and NURBS surfaces met by the ray, no mesh |
 | `src/map.rs` | `Map`: static height maps from above or at limited tilt, dense or sparse |
 | `src/sdf.rs` | signed distances on CPU and in GLSL, ray marching |
@@ -51,7 +51,7 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 | `src/scene.rs` | `Scene`: tree of groups with pivots |
 | `src/bind.rs` | `Binds`: sliders and formulas tied to named numbers while the program runs |
 | `src/curve.rs` | `Curve`: splines to edit and to travel along |
-| `src/layers.rs` | `Layers`: transparency in the right order; `Edges`: smooth outlines; `Slabs`: hidden pixels of ray-traced things rejected early |
+| `src/layers.rs` | `Layers`: transparency in the right order; `Edges`: smooth outlines; `Steady`: no flicker while moving; `Slabs`: hidden pixels of ray-traced things rejected early |
 | `src/far.rs` | `Far`: thousands of copies of a complicated thing, from pictures with depth |
 | `src/dome.rs` | `Dome`: everything far away in tiles of pictures with depth around the player, renewed a few strips per frame; `Dome::soft` for clouds |
 | `src/files.rs` | file dialog made of ordinary widgets |

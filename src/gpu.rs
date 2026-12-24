@@ -151,7 +151,7 @@ pub struct Empty(VBuf);
 impl Empty { pub fn new(gl: &Rc<Gl>) -> Empty { Empty(VBuf::new(gl, &[], true)) } pub fn strips(&self, nv: i32, n: usize) { if n > 0 { self.0.bind(); unsafe { self.0.gl.glDrawArraysInstanced(5, 0, nv, n as i32) } } } }
 
 type Fmt = (i32, u32, u32, bool); // internal format, format, type, linear filter
-pub const RGBA8: Fmt = (0x8058, 0x1908, 0x1401, false); pub const R8: Fmt = (0x8229, 0x1903, 0x1401, true); pub const RGBA8L: Fmt = (0x8058, 0x1908, 0x1401, true); pub const R32F: Fmt = (0x822E, 0x1903, 0x1406, false); pub const RGBA32F: Fmt = (0x8814, 0x1908, 0x1406, false); pub const DEPTH: Fmt = (0x8CAC, 0x1902, 0x1406, false);
+pub const RGBA8: Fmt = (0x8058, 0x1908, 0x1401, false); pub const R8: Fmt = (0x8229, 0x1903, 0x1401, true); pub const RGBA8L: Fmt = (0x8058, 0x1908, 0x1401, true); pub const R32F: Fmt = (0x822E, 0x1903, 0x1406, false); pub const RGBA32F: Fmt = (0x8814, 0x1908, 0x1406, false); pub const RGBA16F: Fmt = (0x881A, 0x1908, 0x1406, true); pub const DEPTH: Fmt = (0x8CAC, 0x1902, 0x1406, false);
 
 /// 2D texture.
 pub struct Tex { gl: Rc<Gl>, pub id: u32, pub w: i32, pub h: i32, fmt: Fmt }
@@ -196,7 +196,7 @@ impl Target {
     pub fn new(gl: &Rc<Gl>, w: i32, h: i32, depth: bool) -> Target { Self::with(gl, Tex::new::<u8>(gl, w, h, RGBA8, None), depth) }
     /// Four floats per pixel, for simulations in fragment shaders: draw into one while reading the other, then `std::mem::swap`. Fill the start state with `color.update(..)`.
     pub fn float(gl: &Rc<Gl>, w: i32, h: i32) -> Target { Self::with(gl, Tex::new::<f32>(gl, w, h, RGBA32F, None), false) }
-    fn with(gl: &Rc<Gl>, color: Tex, depth: bool) -> Target { unsafe { let (w, h) = (color.w, color.h);
+    pub(crate) fn with(gl: &Rc<Gl>, color: Tex, depth: bool) -> Target { unsafe { let (w, h) = (color.w, color.h);
         let dt = depth.then(|| Tex::new::<f32>(gl, w, h, DEPTH, None)); let mut fbo = 0; let old = gl.current_fbo();
         gl.glGenFramebuffers(1, &mut fbo); gl.glBindFramebuffer(0x8D40, fbo); gl.glFramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, color.id, 0); if let Some(d) = &dt { gl.glFramebufferTexture2D(0x8D40, 0x8D00, 0x0DE1, d.id, 0); }
         let s = gl.glCheckFramebufferStatus(0x8D40); assert_eq!(s, 0x8CD5, "framebuffer {w}x{h} depth={depth} incomplete: status 0x{s:04X}"); gl.bind_fbo(old.0, old.1, old.2);

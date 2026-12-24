@@ -50,7 +50,10 @@ void main(){ hidden(); D=dirTo(wp); Was=was(); float dist=length(wp-Eye); Lim=Vp
     float w0=b0*b0,w1=2.*b0*b1,w2=b1*b1, m0=h0*b0,m1=h0*b1+h1*b0,m2=h1*b1; k[0]=l*g0*g0-m0*g0+i0*w0; k[1]=2.*l*g0*g1-m0*g1-m1*g0+i0*w1+i1*w0; k[2]=l*(g1*g1+2.*g0*g2)-m0*g2-m1*g1-m2*g0+i0*w2+i1*w1+i2*w0; k[3]=2.*l*g1*g2-m1*g2-m2*g1+i1*w2+i2*w1; k[4]=l*g2*g2-m2*g2+i2*w2;
     float mx=max(max(abs(k[0]),abs(k[1])),max(abs(k[2]),max(abs(k[3]),abs(k[4])))); if(mx>0.) for(int i=0;i<5;i++) k[i]/=mx; vec4 s; int m=roots(s,1e-5); for(int i=0;i<m;i++){ float v=s[i], z=b0+b1*v, h=h0+h1*v, q=i0+(i1+i2*v)*v, e=h*h-4.*l*q; vec2 r=vec2(-(g0+(g1+g2*v)*v)/z); if(abs(z)<.05*(abs(b0)+abs(b1)+length(b))&&e>=0.){ e=sqrt(e); float y=-.5*(h>0.?h+e:h-e); r=vec2(y/l,q/y); } /* near the pole of the first equation: both solutions of the second */
       for(int j2=0;j2<2;j2++){ if(j2==1&&r.y==r.x) break; float x=clamp(r[j2],-.2,1.2); if(!(x==x)) continue; float y=v*l1-w; vec2 p=sw?vec2(x,y):vec2(y,x); bool ok=false; for(int j=0;j<6&&!ok;j++) ok=step1(p); if(ok) take(p); } } }
-  if(best<-1e29) discard; vec2 p=bu; vec3 N=normalize(cross(Pu+2.*Uu*p.x+Uv*p.y,Pv+2.*Vv*p.y+Uv*p.x)); if(dot(N,D)>0.) N=-N; setDepth(wp+D*best); o=vec4(col.rgb*shade(N),col.a); }";
+  if(best<-1e29) discard; vec2 p=bu; vec3 N=normalize(cross(Pu+2.*Uu*p.x+Uv*p.y,Pv+2.*Vv*p.y+Uv*p.x)); if(dot(N,D)>0.) N=-N; setDepth(wp+D*best);
+#ifdef PAINT\n  o=paint(wp+D*best,N,col,px); return;
+#endif
+  o=vec4(col.rgb*shade(N),col.a); }";
 // All quadratic terms along one direction n, as in any spline of heights over a plane: S = A + Pu u + Pv v + n q(u,v). In the coordinates Pu, Pv, n of the patch u and v grow evenly along the ray,
 // so height = q(u,v) is one quadratic equation for the distance. M: into these coordinates; q = k.x u^2 + k.y v^2 + k.z u v.
 const PV: &str = "layout(location=0) in vec4 a; layout(location=1) in vec4 b; layout(location=2) in vec4 c; layout(location=3) in vec4 ab; layout(location=4) in vec4 bc; layout(location=5) in vec4 ca; out vec3 wp; flat out vec3 A,k,NL; flat out mat3 M; flat out vec4 col;
@@ -60,13 +63,21 @@ void main(){ A=a.xyz; col=unpack(floatBitsToUint(a.w)); vec3 u=2.*(ab.xyz-A), v=
 const PF: &str = "in vec3 wp; flat in vec3 A,k,NL; flat in mat3 M; flat in vec4 col; uniform float Pd; out vec4 o;
 /* shift: how far the ray may be off, see Er above. A hit moves by that much, and along the ray by shift * |G| / |G.D|, where G is the gradient. */
 void main(){ hidden(); float dist=length(wp-Eye), shift=Vp.w*(Vp.z>.5?dist*Pd:1.)/256.+5e-7*length(wp-A), row=length(vec3(M[0].x,M[1].x,M[2].x))+length(vec3(M[0].y,M[1].y,M[2].y)); vec3 D=dirTo(wp), p=M*(wp-A), g=M*D; float a=k.x*g.x*g.x+k.y*g.y*g.y+k.z*g.x*g.y, b=.5*(2.*(k.x*p.x*g.x+k.y*p.y*g.y)+k.z*(p.x*g.y+p.y*g.x)-g.z), c=k.x*p.x*p.x+k.y*p.y*p.y+k.z*p.x*p.y-p.z, d=b*b-a*c; if(d<0.) discard;
-  d=sqrt(d); float q=-(b>0.?b+d:b-d), was=was(), lim=Vp.z>.5?-dist:-1e29; vec2 t=vec2(q/a,c/q); if(!(t.x<t.y)) t=t.yx; for(int i=0;i<2;i++){ float s=t[i]; vec2 h=p.xy+g.xy*s; vec3 G=vec3(-(2.*k.x*h.x+k.z*h.y),-(2.*k.y*h.y+k.z*h.x),1.)*M; float m=min(1e-5+shift*(row+length(g.xy)*length(G)/abs(dot(G,D))),1e-2); if(s<=0.&&s>lim&&min(h.x,h.y)>-m&&h.x+h.y<1.+m&&(was<0.||zof(wp+D*s)>was)){ vec3 N=normalize(G); if(dot(N,D)>0.) N=-N; setDepth(wp+D*s); o=vec4(col.rgb*shade(N),col.a); return; } } discard; }";
+  d=sqrt(d); float q=-(b>0.?b+d:b-d), was=was(), lim=Vp.z>.5?-dist:-1e29; vec2 t=vec2(q/a,c/q); if(!(t.x<t.y)) t=t.yx; for(int i=0;i<2;i++){ float s=t[i]; vec2 h=p.xy+g.xy*s; vec3 G=vec3(-(2.*k.x*h.x+k.z*h.y),-(2.*k.y*h.y+k.z*h.x),1.)*M; float m=min(1e-5+shift*(row+length(g.xy)*length(G)/abs(dot(G,D))),1e-2); if(s<=0.&&s>lim&&min(h.x,h.y)>-m&&h.x+h.y<1.+m&&(was<0.||zof(wp+D*s)>was)){ vec3 N=normalize(G); if(dot(N,D)>0.) N=-N; setDepth(wp+D*s);
+#ifdef PAINT
+  o=paint(wp+D*s,N,col,Vp.w*(Vp.z>.5?dist*Pd:1.)); return;
+#endif
+  o=vec4(col.rgb*shade(N),col.a); return; } } discard; }";
 /// Many patches in one draw call. Colours with alpha < 255 need `Layers`.
-pub struct Patches { gl: Rc<Gl>, plane: Shader, sh: Shader, buf: [VBuf; 2], stage: [Vec<Patch>; 2] }
+pub struct Patches { gl: Rc<Gl>, plane: Shader, sh: Shader, buf: [VBuf; 2], stage: [Vec<Patch>; 2], /** numbers for the painter, `U[8]` there */ pub u: [[f32; 4]; 8], paint: bool }
 impl Patches {
-    pub fn new(gl: &Rc<Gl>) -> Patches { let buf = || VBuf::new(gl, &[Attr::F(4); 6], true); Patches { gl: gl.clone(), plane: Shader::new(gl, &format!("{COM}{PV}"), &format!("{COM}{LAYER}{ZOUT}{PF}")), sh: Shader::new(gl, &format!("{COM}{V}"), &format!("{COM}{LAYER}{ZOUT}{ROOTS}{F}")), buf: [buf(), buf()], stage: [vec![], vec![]] } }
+    pub fn new(gl: &Rc<Gl>) -> Patches { Self::with(gl, "") }
+    /// Lets a piece of GLSL colour and light the surface: `vec4 paint(vec3 p, vec3 n, vec4 c, float px)` gets the point, the normal towards the eye, the colour of the patch and the size of a pixel there. It may use `Eye`, `Sun`, `U[8]` (from `u`). Without `Layers` the alpha of the patches is free, e.g. for the number of a material.
+    pub fn painted(gl: &Rc<Gl>, paint: &str) -> Patches { Self::with(gl, &format!("uniform vec4 U[8];\n#define PAINT\n#line 1\n{paint}\n")) }
+    fn with(gl: &Rc<Gl>, paint: &str) -> Patches { let buf = || VBuf::new(gl, &[Attr::F(4); 6], true); Patches { gl: gl.clone(), plane: Shader::new(gl, &format!("{COM}{PV}"), &format!("{COM}{LAYER}{ZOUT}{paint}{PF}")), sh: Shader::new(gl, &format!("{COM}{V}"), &format!("{COM}{LAYER}{ZOUT}{paint}{ROOTS}{F}")), buf: [buf(), buf()], stage: [vec![], vec![]], u: [[0.; 4]; 8], paint: !paint.is_empty() } }
     pub fn set(&mut self, p: &[Patch]) { for s in &mut self.stage { s.clear(); } for &p in p { match p.plane() { Some(q) => self.stage[0].push(q), None => self.stage[1].push(p) } } for (b, s) in self.buf.iter_mut().zip(&self.stage) { b.upload(s); } }
     /// How many of them are drawn by the fast solver.
     pub fn heights(&self) -> usize { self.stage[0].len() }
-    pub fn draw(&self, cam: &Camera) { self.gl.state(true, true, Blend::Off, true); if self.buf[0].n > 0 { cam.set(&self.gl, &self.plane); self.plane.f("Pd", 1. / cam.dist()); self.buf[0].solids(24); } if self.buf[1].n > 0 { cam.set(&self.gl, &self.sh); self.sh.f("Pd", 1. / cam.dist()); self.buf[1].solids(24); } }
+    pub fn draw(&self, cam: &Camera) { self.gl.state(true, true, Blend::Off, true); if self.buf[0].n > 0 { cam.set(&self.gl, &self.plane); self.set_paint(&self.plane, cam); self.buf[0].solids(24); } if self.buf[1].n > 0 { cam.set(&self.gl, &self.sh); self.set_paint(&self.sh, cam); self.buf[1].solids(24); } }
+    fn set_paint(&self, s: &Shader, cam: &Camera) { s.f("Pd", 1. / cam.dist()); if self.paint { s.v4s("U", &self.u); } }
 }

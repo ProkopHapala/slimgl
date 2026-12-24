@@ -499,6 +499,26 @@ Median in ms at 150 m/s, 1280x800, at the same four places. The NVIDIA card was 
 | everything directly | 15-49 | 36-94 |
 | domes | 9-11 | 19-34 |
 
+### 5.13 Smooth while moving (`Steady`), materials, rockets
+
+**Jitter.** Rays through the middle of each pixel show a thin thing in one frame and miss it in the next. `Edges` smooths one picture and cannot know what was missed. `Steady` (temporal antialiasing) looks through 16 different points of the pixel in turn. It follows each point back into the previous picture by its depth and both cameras, and averages: 15 % new, 85 % old. The old colour is limited to the spread of the 3 x 3 new ones around it, else moving things leave trails. Things that move with the camera get a camera of their own, and are marked by alpha below one half. Set `shift_x`, `shift_y` of the camera to `offset`, draw, then call `draw` before the GUI.
+
+Check `steady`, thin bars and a wheel, against the mean of 64 shifted pictures. Mean error / its change from frame to frame, in means over 4 x 4 pixels:
+
+| plain | `Edges` | `Steady` |
+|---|---|---|
+| 0.96 / 1.30 | 0.63 / 0.74 | 0.73 / 0.60 |
+
+`Steady` flickers least, but `Edges` is as exact or better in a single picture: the tips of bars thinner than a pixel are partly lost, because the limit removes what the newest frame missed.
+
+**What did not work:** a softer limit (trails: error 1.1-5); a weight of 5 % for the new picture; the limit as a box of the 9 colours; weighting the new pixels by distance; `Edges` before `Steady`.
+
+**Limit:** smoke and clouds in front of the ground are carried along with the ground behind them, and a flying rocket with the plane. The limit on colours hides this, at the price of less smoothing there.
+
+**Materials** in `examples/flight.rs` through `Patches::painted(glsl)`: `vec4 paint(vec3 p, vec3 n, vec4 c, float px)`. The alpha of a patch is the number of its material: lacquer (a dull colour under a clear mirror), bare metal, glass, dull plastic, glowing. Sunlight by GGX with Schlick's Fresnel term, light from everywhere by Karis' fit. The mirror shows a formula, not the scene: sky, a band of clouds, ground. No shadow of the plane on itself.
+
+**Rockets:** the same sheets, 4 per plane; smoke is a list of soft balls, at most 4000, thinner where something solid is inside.
+
 ## 6. Existing code to reuse
 
 The full inventory (Rust, C++, web, Python), with the status of each part, is in [RELATED_PROJECTS.md](RELATED_PROJECTS.md), together with the programs that should finally use slimgl.

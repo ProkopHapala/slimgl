@@ -44,7 +44,7 @@ pub use gpu::{Atlas, Gl, Shader, Target, Tex, VBuf};
 pub use gui::{Cache, Ev, Gui, Id, Side};
 pub use dome::Dome;
 pub use far::Far;
-pub use layers::{Edges, Layers, Slabs};
+pub use layers::{Edges, Layers, Slabs, Steady};
 pub use scene::Scene;
 pub use sdf::March;
 pub use map::Map;
