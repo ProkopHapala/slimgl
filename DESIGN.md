@@ -403,37 +403,52 @@ So 4 slabs are a good start, and scenes where little is hidden should be drawn d
 **Difference to `Far`:** `Far` holds one thing from all sides, for any number of copies, forever. `Dome` holds the whole scene from where the player is, and is renewed. They work together: the trees in the dome are `Far` copies.
 
 **How it works.**
-1. A ring of `around` x `bands` tiles between two elevations. Tiles have four corners, not three as first thought: a picture is a rectangle, and a triangle would leave half of it unused.
-2. Each tile has **two** pictures with depth: one taken behind the player, one ahead on the way. The eye is between them, their weights follow from its place. When it passes the one ahead, the one behind is replaced. Its weight is zero by then, so nothing jumps.
-3. The ray of a pixel is followed texel by texel through both pictures, as in `Far`. Sure hits are mixed. Where both pictures are hidden behind an edge, the background beside the edge is taken; taking the edge itself made round things thicker.
-4. `turn` says how far things at the distance `near` may shift between two pictures (4 degrees). This gives the `step` = `turn * near` of the eye.
-5. A picture is drawn in 4 strips, `budget` strips per frame, into a spare place, and taken into use when it is finished. After a jump further than the margin of the pictures, all visible tiles are drawn at once.
-6. No depth is written: draw sky, dome, then everything nearer than `near`.
+1. A ring of `around` x `bands` tiles between two elevations. A tile has four corners: a picture is a rectangle, and a triangle would leave half of it unused.
+2. **The triangle of eyes.** Seen from one tile only the two coordinates (u, v) of the eye across its direction matter; moving towards the tile changes little. In this plane lies a lattice of triangles with side `step`, fixed in the world. A tile has a picture from each corner of the triangle around the eye, weighted by barycentric coordinates. Where the eye crosses an edge, the weight of the opposite corner is zero, so the exchange cannot be seen, on any path. Every tile has its own lattice.
+3. A fourth picture is prepared for the corner the eye is going to. If the guess is wrong, the picture is late, not wrong: the other corners carry on.
+4. Along the direction of the tile a picture serves for +-1.3 `step`, then its corner is drawn again.
+5. The ray of a pixel is followed texel by texel through the three pictures, as in `Far`, and those that are sure vote with their weights. Colours are never mixed without depth: at 5 degrees that would leave 27-69 % of the pixels wrong (5.4). Where all are hidden behind an edge, the background beside the edge is taken.
+6. The nearest depth of every block of 8 x 8 texels lets the ray leap over empty blocks: same picture, a quarter faster.
+7. A picture is drawn in 4 strips, `budget` strips per frame, into a spare place, and taken into use when it is finished. If a visible tile has none of its three pictures (start, jump, much too fast), it is drawn at once.
+8. No depth is written: draw sky, dome, then everything nearer than `near`.
 
-**The distance of the nearest thing sets the pace,** so use two domes, one in the other. In `examples/panorama.rs` the outer one (500 m to the horizon, step 35 m, 7 s at 5 m/s) holds nearly everything; the inner one (100-520 m, step 7 m) holds little and is cheap.
+`turn` = 4 degrees is how far things at the distance `near` shift along one side of a triangle; `step` = `turn * near`. 6 degrees saves a third of the renewals but was worse than one pixel aside after a jump.
+
+An earlier version had two pictures on a line, one behind the player and one ahead. It needed half the renewals and half the memory, but assumed a straight way.
 
 **The light must stand still in the world:** `Camera::sun`. The usual light of `shade` moves with the camera, so every picture would have its own.
 
-**Error** (check `domes`: boxes, ellipsoids and hills from 125 m on; walking forward, sideways, back, turning, rising, jumping): 0.5-1.0 % of the pixels clearly wrong, at worst 1.2 %. The true picture shifted by one pixel gives 1.3-1.5 %.
+**Error** (check `domes`: boxes, ellipsoids and hills from 125 m on; forward, sideways, back, turning, rising, winding, jumping): 0.7-1.0 % of the pixels clearly wrong, at worst 1.2 %. The true picture shifted by one pixel gives 1.3-1.5 %. An exchange of pictures changes at most 0.07 % of the pixels.
 
-**Time** for every frame, 300,000 trees, 2500 houses, 200,000 triangles of land, 1280x800, median / worst in ms:
+**Time** (`examples/panorama.rs`, dome from 500 m on, `step` 35 m, everything nearer drawn directly, 1280x800, NVIDIA GTX 1650, median ms). What matters is how rich the *distance* is:
 
-| | Intel | NVIDIA GTX 1650 |
-|---|---|---|
-| everything directly (trees are `Far` copies) | 12.2 / 15.9 | 5.8 / 6.5 |
-| dome, standing or looking around | 1.4 / 3.5 | 0.6 / 0.8 |
-| dome, walking 5 m/s | 4.9 / 10.4 | 2.4 / 7.7 |
-| dome, 30 m/s | 15 / 33 | 8 / 17 |
+| trees beyond 800 m | directly | dome, standing | dome, 5 m/s | dome, 30 m/s, budget 4 |
+|---|---|---|---|---|
+| x 1 | 5.9 | 4.0 | 4.2 | |
+| x 4 | 14.0 | 4.0 | 5.0 | |
+| x 10 | 30.3 | 4.0 | 4.8 | 18.6 |
+
+Intel: x 1 19.6 directly, 9.5 at 5 m/s; x 4 35.3 and 9.9. If the forest is made denser everywhere, also near by, the gain is only about 2 (1.2 million trees: 22.6 against 12.0), since the near half is drawn directly in both cases. (The first numbers published here for "standing" were too good: the eye stood exactly where the pictures were taken.)
+
+**Law:** direct = near + far. Dome = near + constant (looking up pictures) + far * share of the distance renewed per frame, which grows with speed / `near`. The peaks are single strips; smaller ones by `parts = 8`.
 
 **Limits.**
-- The work grows with speed divided by `near`. At 30 m/s with things 100 m away the dome is slower than drawing directly; a fast player needs a larger `near`.
+- About 4 strips per frame are needed at 30 m/s with `near` 500 m, 0.6 at 5 m/s. With too small a budget whole tiles are drawn at once: peaks.
 - The scene must be cut into pieces which are left out when a strip does not see them (`Camera::sees`). Without that every strip costs as much as a whole view.
 - Things that move are frozen until their tile is renewed. Draw them directly.
-- Memory: 8 bytes per pixel, 265 MB for the two domes of the example. Start: about 0.5 / 0.25 s for all pictures.
+- Memory: 4 pictures of 8 bytes per pixel for each tile, 238 MB in the example.
 
-**Is it new?** The parts are known: impostors made while the program runs (Schaufler 1996; Sillion 1997, near city in 3D and far city as pictures with depth; Decoret 1999), shells of pictures around the user renewed at different rates (Regan and Pose 1994), pictures renewed over several frames in games and VR. The present combination (tiles of a dome, one picture behind and one ahead on the way, followed by depth) was not found in a short search; that is no proof that it does not exist.
+**Is it new?** Read for comparison:
+- Regan and Pose 1994 (as cited by Decoret): shells of environment maps around the user, further ones renewed more rarely.
+- Chen and Williams 1993 (as cited by Schaufler): environment maps at fixed points, frames between them interpolated.
+- Schaufler and Stuerzlinger 1996: a tree of boxes, each with one flat picture, drawn again when the angle error becomes too large.
+- Sillion, Drettakis, Bodelet 1997: a city; near part in 3D, distance as one picture turned into a coarse mesh by its depth, one for each cell of the streets.
+- Decoret and others 1999: several such layers per cell, made in advance, and renewed while running if there is time left.
+- Debevec 1998 (as described by Buehler and others 2001): the three nearest of a triangulated set of photographs are mixed, per polygon of an object. This is the triangle of eyes, but for given photographs, not renewed.
 
-**Deferred:** clouds (no single depth: mean depth weighted by opacity, premultiplied colour).
+The parts are known. Not found in these: a lattice of eyes for each tile of a panorama, drawn on demand and little by little while walking, and mixed by depth per pixel. A short search is no proof.
+
+**Deferred:** clouds, for which this should pay most (no single depth: mean depth weighted by opacity, premultiplied colour).
 
 ## 6. Existing code to reuse
 
