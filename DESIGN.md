@@ -519,6 +519,20 @@ Check `steady`, thin bars and a wheel, against the mean of 64 shifted pictures. 
 
 **Rockets:** the same sheets, 4 per plane; smoke is a list of soft balls, at most 4000, thinner where something solid is inside.
 
+### 5.14 Materials for molecules and all other shapes (`Material`, plan)
+
+**Now:** every shape (spheres, sticks, `Solids`, `Rounds`, `Patches`, `Quads`, `Mesh`, `Field`, `March`) calls the same `shade(n)`: one dull light. The materials of the flight example live in that example only.
+
+**Plan:** one function `lit(colour, normal, ray)` in the common shader code instead of `shade`, for all of them.
+- `gl.material.set(Some(Material { rough, metal, coat }))` before drawing, like the states of `Layers` and `Slabs`; `None` is the light of today, with exactly the same pixels. No new argument in any `draw`, no new data per atom.
+- Same formulas as in 5.13: GGX, Schlick, Karis' fit, an optional clear coat.
+- **What the mirror shows.** A molecule has no sky. Without `cam.sun` a studio moves with the camera: a large soft lamp above on the left, a weak one on the right, light ceiling, dark floor. With `cam.sun` it is a plain sky and ground.
+- Different materials in one molecule (a metal atom in an organic ligand): two `GraphView`, one for each material. A number per atom only if this turns out to be awkward.
+
+**Not included:** shadows between atoms. For large molecules these help the eye more than any gloss (darkening of cavities as in QuteMol). A separate step, from the depth picture.
+
+**Check:** `None` changes no pixel; the light sent back by a white ball never exceeds what comes in; time for many atoms with and without.
+
 ## 6. Existing code to reuse
 
 The full inventory (Rust, C++, web, Python), with the status of each part, is in [RELATED_PROJECTS.md](RELATED_PROJECTS.md), together with the programs that should finally use slimgl.
@@ -620,6 +634,85 @@ The font adds 48 KB. Modules a program does not use are left out by the linker. 
 Times in `bench` are the same for all but the last (not measured), but it mostly copies data and waits for the GPU; loops such as isosurfaces may suffer from `"s"`. Dynamic linking needs exactly the same compiler version on every machine. These settings are read only from the `Cargo.toml` of the final program, not from the library.
 
 **Main risk:** growing into a general toolkit. A widget is added only when a real application needs it.
+
+## 13. One player for all demos, written as scripts (Rhai, plan)
+
+**Idea of the user:** 20 examples are 20 programs. Instead, one program, the player, runs demos written as `.rhai` files. Our other projects use Rhai already (SurfMol scenes, `boc_script`, `sc_rhai`), so the language is known here.
+
+### 13.1 What it costs
+
+Measured with Rhai 1.26, 18 crates, small set of features (`std`, `f32_float`, `only_i32`, `no_custom_syntax`, `unchecked`):
+
+| | |
+|---|---|
+| size of the program | +1.7 MB (all of `flight`: 0.84 MB) |
+| first build | 24 s; later builds only link, 10 s |
+| compiling a small script | 0.07 ms, instead of about 10 s for an example |
+| 100 calls of the library with formulas | 0.05 ms |
+| array of 1000 atoms, made in the script | 1.1 ms |
+| loop of 100,000 steps | 22 ms, some 100 times slower than Rust |
+
+**Consequence:** the library stays without dependencies. The player is a **separate crate** `player/` in the workspace, and only it depends on Rhai. Whoever uses slimgl does not get Rhai.
+
+### 13.2 Who does what
+
+| | |
+|---|---|
+| script | what exists, where it is, panels, what a slider does, what follows what; up to some 1000 calls per frame |
+| Rust in the player | loops over many things: noise, scattering 400,000 trees, neighbours, simulation steps |
+| GLSL in the script, as text | everything per pixel: materials, ground, clouds, distance functions |
+
+A loop over many elements is a **formula as text** for the whole array, e.g. `field.fill("sin(3*x)*cos(2*y)")`. The parser of `Binds` exists for this already. Otherwise scripts would grow slow loops.
+
+### 13.3 How a script looks
+
+```rust
+let gui = panel("Hello", 240);           // runs once: builds the scene
+let size = gui.slider("radius", 0.5, 0.1, 1.0);
+let mol = graph();
+mol.points([[0, 0xE04040], [1, 0x4070E0]]);
+mol.sticks([[0, 1, 0.1, 0x909090]]);
+mol.material(0.3, 0.0, 1.0);             // rough, metal, coat
+
+fn frame(s, t, dt) {                     // every frame; s: all variables from above
+    let r = s.size.value;
+    s.mol.pos([[-1, 0, 0, r], [1, 0, 0, r]]);
+    s.mol.draw();                        // camera, GUI, smoothing: done by the player
+}
+```
+
+- **State:** functions in Rhai do not see outer variables. The player hands them over as `s`.
+- **Player does:** window, events, camera, GUI, smoothing, `--shot`, `--frames`. These are the same 20 lines in every example today.
+- **Saving the file reloads it** at once, camera and sliders keep their values.
+- **Errors:** message with file, line and column in the window, and the last working version keeps running. With `--shot` the program ends with an error. Nothing is swallowed.
+- `player` without a file shows a list of all demos.
+
+### 13.4 Which demos
+
+| | Demos |
+|---|---|
+| good as scripts | `hello`, `shapes`, `solids`, `nurbs`, `plot`, `gui`, `map`, `world`, `molecules`, `shader` |
+| with some loops in Rust | `truss`, `particles`, `forest`, `editor`, `scene`, `browser` |
+| stay in Rust for now | `flight`, `panorama`: thousands of numbers per frame in their own passes; `bench` |
+
+The Rust examples of the first group are removed only when the script gives the same picture. `hello` stays: it shows how to use the library.
+
+### 13.5 Alternatives
+
+- **All Rust demos in one program**, chosen by name: no dependency, about a day less work, but each change still needs a build and there is nothing to reload.
+- **Lua:** faster loops, but C code, and unknown in our projects.
+- **Own language from `Binds`:** no dependency, but loops, functions and good errors would become a project of their own.
+
+Rhai is the choice, because the main gain is changing a scene while it runs.
+
+### 13.6 Steps
+
+1. Player with `hello` and `shapes` or `solids`; reloading; errors in the window; a check that the script and the Rust example give the same picture.
+2. The rest of the first group, and the list of demos.
+3. Formulas for arrays; second group.
+4. Then decide on `flight`: probably a small engine of its own (`Dome`, clouds, ground) that a script fills with a world.
+
+**Risk:** the list of functions for scripts grows into a second library to maintain. Rule: a function enters only when a demo needs it, with the same name and order of arguments as in Rust.
 
 ## 11. Publishing on crates.io
 
