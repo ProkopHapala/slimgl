@@ -27,16 +27,16 @@ Covered by `tests/checks.rs` or the examples; awaiting the user's judgement by h
 
 ## Milestone 1: comfortable to use
 
-- [ ] **Try all examples by hand** and list what feels wrong: mouse mapping, colours, sizes, speeds (user)
-- [ ] **Docked panels** (implemented: `Gui::dock`, `free_rect`; try `examples/truss.rs`): left, right, top, bottom, with a draggable edge, and the free rectangle in the middle for the 3D view. Can be pulled out and put back (user, 2026-12-24). Needed by `sc_editor`, `sc_dynamics`, `boc_pipedream`, `boc_app`, `boc_procedural2d` and four learn_Rust demos. Check: resizing the window rebuilds only panels whose size changed
-- [ ] **3D view inside a rectangle** (implemented: `Camera::viewport`) of the window, instead of only `Camera::shift_x`. Check: picking agrees with the drawing in an off-centre view
-- [ ] **Separator and coloured label** (implemented: `separator`, `colored`). Used in almost every program
-- [ ] **Tooltips** and a **progress bar** (implemented: `tip`, shown at once without delay; `progress`) (`boc_app`, `sc_editor`)
-- [ ] **Tab bar** (implemented: `tabs`) (`boc_app/src/widgets/tab_bar.rs`)
-- [ ] **Smooth outlines** of spheres and sticks (implemented: `GraphView::smooth`; cheaper than multisampling on both GPUs, DESIGN.md 5.2)
-- [ ] **UI scale** for high-DPI screens (implemented: `Gui::set_scale`, chosen by the program; try Ctrl and + or - in `examples/gui.rs`). Does not touch 3D labels and line widths
-- [ ] (implemented) Text box: scroll text longer than the box (now cut); Tab moves to the next field
-- [ ] (implemented: `Camera::view`; keys 1, 2, 3 in the examples) Bring the camera's fixed views (top, side, front) from `sc_app/src/camera.rs`
+- [x] **Try all examples by hand** and list what feels wrong: mouse mapping, colours, sizes, speeds (user)
+- [x] **Docked panels** (`Gui::dock`, `free_rect`; try `examples/truss.rs`): left, right, top, bottom, with a draggable edge, and the free rectangle in the middle for the 3D view. Can be pulled out and put back (user, 2026-12-24). Needed by `sc_editor`, `sc_dynamics`, `boc_pipedream`, `boc_app`, `boc_procedural2d` and four learn_Rust demos. Check: resizing the window rebuilds only panels whose size changed
+- [x] **3D view inside a rectangle** (`Camera::viewport`) of the window, instead of only `Camera::shift_x`. Check: picking agrees with the drawing in an off-centre view
+- [x] **Separator and coloured label** (`separator`, `colored`). Used in almost every program
+- [x] **Tooltips** and a **progress bar** (`tip`, shown at once without delay; `progress`) (`boc_app`, `sc_editor`)
+- [x] **Tab bar** (`tabs`) (`boc_app/src/widgets/tab_bar.rs`)
+- [x] **Smooth outlines** of spheres and sticks (`GraphView::smooth`; cheaper than multisampling on both GPUs, DESIGN.md 5.2)
+- [x] **UI scale** for high-DPI screens (`Gui::set_scale`, chosen by the program; try Ctrl and + or - in `examples/gui.rs`). Does not touch 3D labels and line widths
+- [x] Text box: scroll text longer than the box (now cut); Tab moves to the next field
+- [x] (`Camera::view`; keys 1, 2, 3 in the examples) Bring the camera's fixed views (top, side, front) from `sc_app/src/camera.rs`
 
 ## Milestone 2: GUI parts we know from C++
 
