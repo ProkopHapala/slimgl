@@ -12,31 +12,31 @@ macro_rules! gl { ($S:ident; $($n:ident($($a:ident:$t:ty),*) $(-> $r:ty)?;)*) =>
         $(#[inline(always)] pub unsafe fn $n(&self, $($a:$t),*) $(-> $r)? { (self.$n)($($a),*) })*
     } } }
 gl! { Fns;
-    glGetString(n:u32) -> *const c_char; glGetIntegerv(n:u32,v:*mut i32); glGetError() -> u32; glEnable(c:u32); glDisable(c:u32); glBlendFuncSeparate(a:u32,b:u32,c:u32,d:u32); glDepthMask(b:u8); glCullFace(m:u32); glViewport(x:i32,y:i32,w:i32,h:i32); glClearColor(r:f32,g:f32,b:f32,a:f32); glClear(m:u32); glScissor(x:i32,y:i32,w:i32,h:i32); glFinish();
+    glGetString(n:u32) -> *const c_char; glGetIntegerv(n:u32,v:*mut i32); glGetError() -> u32; glEnable(c:u32); glDisable(c:u32); glBlendFuncSeparate(a:u32,b:u32,c:u32,d:u32); glDepthMask(b:u8); glCullFace(m:u32); glViewport(x:i32,y:i32,w:i32,h:i32); glClearColor(r:f32,g:f32,b:f32,a:f32); glClear(m:u32); glScissor(x:i32,y:i32,w:i32,h:i32); glFinish(); glClearBufferfv(b:u32,i:i32,v:*const f32);
     glCreateShader(t:u32) -> u32; glDeleteShader(s:u32); glShaderSource(s:u32,n:i32,p:*const *const c_char,l:*const i32); glCompileShader(s:u32); glGetShaderiv(s:u32,p:u32,v:*mut i32); glGetShaderInfoLog(s:u32,n:i32,l:*mut i32,b:*mut u8);
     glCreateProgram() -> u32; glDeleteProgram(p:u32); glAttachShader(p:u32,s:u32); glLinkProgram(p:u32); glGetProgramiv(p:u32,q:u32,v:*mut i32); glGetProgramInfoLog(s:u32,n:i32,l:*mut i32,b:*mut u8); glUseProgram(p:u32); glGetUniformLocation(p:u32,n:*const c_char) -> i32;
-    glUniform1i(l:i32,v:i32); glUniform2i(l:i32,a:i32,b:i32); glUniform1f(l:i32,v:f32); glUniform3f(l:i32,a:f32,b:f32,c:f32); glUniform4f(l:i32,a:f32,b:f32,c:f32,d:f32); glUniform4fv(l:i32,n:i32,v:*const f32); glUniformMatrix4fv(l:i32,n:i32,t:u8,v:*const f32);
+    glUniform1i(l:i32,v:i32); glUniform2i(l:i32,a:i32,b:i32); glUniform1f(l:i32,v:f32); glUniform2f(l:i32,a:f32,b:f32); glUniform3f(l:i32,a:f32,b:f32,c:f32); glUniform4f(l:i32,a:f32,b:f32,c:f32,d:f32); glUniform4fv(l:i32,n:i32,v:*const f32); glUniformMatrix4fv(l:i32,n:i32,t:u8,v:*const f32);
     glGenBuffers(n:i32,b:*mut u32); glDeleteBuffers(n:i32,b:*const u32); glBindBuffer(t:u32,b:u32); glBufferData(t:u32,s:isize,d:*const c_void,u:u32); glBufferSubData(t:u32,o:isize,s:isize,d:*const c_void); glGetBufferSubData(t:u32,o:isize,s:isize,d:*mut c_void);
     glGenVertexArrays(n:i32,v:*mut u32); glDeleteVertexArrays(n:i32,v:*const u32); glBindVertexArray(v:u32); glEnableVertexAttribArray(i:u32); glVertexAttribPointer(i:u32,n:i32,t:u32,z:u8,s:i32,o:*const c_void); glVertexAttribIPointer(i:u32,n:i32,t:u32,s:i32,o:*const c_void); glVertexAttribDivisor(i:u32,d:u32);
     glDrawArraysInstanced(m:u32,f:i32,n:i32,k:i32); glDrawArrays(m:u32,f:i32,n:i32); glDrawElements(m:u32,n:i32,t:u32,o:*const c_void);
-    glGenTextures(n:i32,t:*mut u32); glDeleteTextures(n:i32,t:*const u32); glActiveTexture(t:u32); glBindTexture(t:u32,x:u32); glTexImage2D(t:u32,l:i32,i:i32,w:i32,h:i32,b:i32,f:u32,y:u32,d:*const c_void); glTexSubImage2D(t:u32,l:i32,x:i32,y:i32,w:i32,h:i32,f:u32,k:u32,d:*const c_void); glTexParameteri(t:u32,p:u32,v:i32); glPixelStorei(p:u32,v:i32);
+    glGenTextures(n:i32,t:*mut u32); glDeleteTextures(n:i32,t:*const u32); glActiveTexture(t:u32); glBindTexture(t:u32,x:u32); glTexImage2D(t:u32,l:i32,i:i32,w:i32,h:i32,b:i32,f:u32,y:u32,d:*const c_void); glTexSubImage2D(t:u32,l:i32,x:i32,y:i32,w:i32,h:i32,f:u32,k:u32,d:*const c_void); glCopyTexSubImage2D(t:u32,l:i32,x:i32,y:i32,a:i32,b:i32,w:i32,h:i32); glTexParameteri(t:u32,p:u32,v:i32); glPixelStorei(p:u32,v:i32);
     glGenFramebuffers(n:i32,f:*mut u32); glDeleteFramebuffers(n:i32,f:*const u32); glBindFramebuffer(t:u32,f:u32); glFramebufferTexture2D(t:u32,a:u32,x:u32,e:u32,l:i32); glCheckFramebufferStatus(t:u32) -> u32; glReadPixels(x:i32,y:i32,w:i32,h:i32,f:u32,t:u32,d:*mut c_void);
     glGenQueries(n:i32,q:*mut u32); glDeleteQueries(n:i32,q:*const u32); glBeginQuery(t:u32,q:u32); glEndQuery(t:u32); glGetQueryObjectiv(q:u32,p:u32,v:*mut i32); glGetQueryObjectui64v(q:u32,p:u32,v:*mut u64);
 }
 gl! { ComputeFns; glBindBufferBase(t:u32,i:u32,b:u32); glDispatchCompute(x:u32,y:u32,z:u32); glMemoryBarrier(b:u32); glBindImageTexture(u:u32,t:u32,l:i32,y:u8,k:i32,a:u32,f:u32); }
 
 /// GL functions + context + the little state we track. Shared as `Rc<Gl>`; every GL object keeps it alive.
-pub struct Gl { fns: Fns, compute: Option<ComputeFns>, fbo: Cell<(u32, i32, i32)>, view: Cell<[i32; 4]>, pub version: (i32, i32), pub renderer: String, _ctx: Context }
+pub struct Gl { fns: Fns, compute: Option<ComputeFns>, fbo: Cell<(u32, i32, i32)>, view: Cell<[i32; 4]>, /** while `Layers` draws: depth of the previous layer and of the solid things */ pub(crate) layer: Cell<Option<[u32; 2]>>, pub version: (i32, i32), pub renderer: String, _ctx: Context }
 impl Deref for Gl { type Target = Fns; #[inline(always)] fn deref(&self) -> &Fns { &self.fns } }
 
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Blend { Off, Alpha, Premul, Add }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Blend { Off, Alpha, Premul, Add, /** behind what is already there; premultiplied */ Under }
 
 impl Gl {
     pub(crate) fn load(ctx: Context, w: i32, h: i32) -> Gl { unsafe {
         let f = Fns::load(); let (mut a, mut b) = (0, 0); f.glGetIntegerv(0x821B, &mut a); f.glGetIntegerv(0x821C, &mut b);
         let compute = if (a, b) >= (4, 3) { Some(ComputeFns::load()) } else { None }; // by version: GLX returns non-null pointers even for unsupported functions
         let renderer = CStr::from_ptr(f.glGetString(0x1F01)).to_string_lossy().into_owned();
-        Gl { fns: f, compute, fbo: Cell::new((0, w, h)), view: Cell::new([0, 0, w, h]), version: (a, b), renderer, _ctx: ctx }
+        Gl { fns: f, compute, fbo: Cell::new((0, w, h)), view: Cell::new([0, 0, w, h]), layer: Cell::new(None), version: (a, b), renderer, _ctx: ctx }
     } }
     pub fn has_compute(&self) -> bool { self.compute.is_some() }
     fn cf(&self) -> &ComputeFns { self.compute.as_ref().unwrap_or_else(|| panic!("compute shaders need OpenGL 4.3, this context is {}.{} on {}; test gl.has_compute() first", self.version.0, self.version.1, self.renderer)) }
@@ -46,16 +46,20 @@ impl Gl {
     pub fn viewport(&self, r: [i32; 4]) { if self.view.get() != r { self.view.set(r); unsafe { self.glViewport(r[0], self.fbo.get().2 - r[1] - r[3], r[2], r[3]); } } }
     pub fn current_fbo(&self) -> (u32, i32, i32) { self.fbo.get() }
     pub fn clear(&self, c: u32) { let f = |s: u32| (c >> s & 255) as f32 / 255.; unsafe { self.glDepthMask(1); self.glClearColor(f(16), f(8), f(0), f(24)); self.glClear(0x4100); } }
+    pub(crate) fn bind_id(&self, unit: u32, id: u32) { unsafe { self.glActiveTexture(0x84C0 + unit); self.glBindTexture(0x0DE1, id); } }
+    pub(crate) fn clear_depth(&self, z: f32) { unsafe { self.glDepthMask(1); self.glClearBufferfv(0x1801, 0, &z) } }
     /// Clear only a rectangle x, y, w, h of the bound target (y down).
     pub fn clear_rect(&self, r: [i32; 4], c: u32) { unsafe { self.glEnable(0x0C11); self.glScissor(r[0], self.fbo.get().2 - r[1] - r[3], r[2], r[3]); } self.clear(c); unsafe { self.glDisable(0x0C11) } }
     /// Set all fixed state a draw call depends on, so that no draw depends on what ran before it.
     pub fn state(&self, depth_test: bool, depth_write: bool, blend: Blend, cull_front: bool) { unsafe {
+        let (depth_test, depth_write, blend) = if self.layer.get().is_some() { (true, true, Blend::Off) } else { (depth_test, depth_write, blend) }; // see `Layers`
         let sw = |on: bool, c: u32| if on { self.glEnable(c) } else { self.glDisable(c) };
         sw(depth_test, 0x0B71); self.glDepthMask(depth_write as u8); sw(cull_front, 0x0B44); self.glCullFace(0x0404); sw(blend != Blend::Off, 0x0BE2);
         match blend { Blend::Off => {}
             Blend::Alpha  => self.glBlendFuncSeparate(0x0302, 0x0303, 1, 0x0303), // alpha channel accumulates coverage: stays 1 on an opaque background (DESIGN.md 4.3)
             Blend::Premul => self.glBlendFuncSeparate(1, 0x0303, 1, 0x0303),
-            Blend::Add    => self.glBlendFuncSeparate(0x0302, 1, 0, 1) }
+            Blend::Add    => self.glBlendFuncSeparate(0x0302, 1, 0, 1),
+            Blend::Under  => self.glBlendFuncSeparate(0x0305, 1, 0x0305, 1) }
     } }
     #[track_caller] pub fn check(&self, what: &str) { let e = unsafe { self.glGetError() }; assert!(e == 0, "OpenGL error {} (0x{e:04X}) in {what} on {}", match e { 0x500 => "INVALID_ENUM", 0x501 => "INVALID_VALUE", 0x502 => "INVALID_OPERATION", 0x505 => "OUT_OF_MEMORY", 0x506 => "INVALID_FRAMEBUFFER_OPERATION", _ => "?" }, self.renderer); }
 }
@@ -93,6 +97,7 @@ impl Shader {
     pub fn i(&self, n: &'static str, v: i32) -> &Self { unsafe { self.gl.glUniform1i(self.at(n), v) }; self }
     pub fn i2(&self, n: &'static str, v: [i32; 2]) -> &Self { unsafe { self.gl.glUniform2i(self.at(n), v[0], v[1]) }; self }
     pub fn f(&self, n: &'static str, v: f32) -> &Self { unsafe { self.gl.glUniform1f(self.at(n), v) }; self }
+    pub fn v2(&self, n: &'static str, v: [f32; 2]) -> &Self { unsafe { self.gl.glUniform2f(self.at(n), v[0], v[1]) }; self }
     pub fn v3(&self, n: &'static str, v: [f32; 3]) -> &Self { unsafe { self.gl.glUniform3f(self.at(n), v[0], v[1], v[2]) }; self }
     pub fn v4(&self, n: &'static str, v: [f32; 4]) -> &Self { unsafe { self.gl.glUniform4f(self.at(n), v[0], v[1], v[2], v[3]) }; self }
     pub fn v4s(&self, n: &'static str, v: &[[f32; 4]]) -> &Self { unsafe { self.gl.glUniform4fv(self.at(n), v.len() as i32, v.as_ptr() as _) }; self }
@@ -159,6 +164,8 @@ impl Tex {
     /// Replace a rectangle of texels, rows in order. For simulations that draw pixels, and for parts of a large map.
     #[track_caller] pub fn update<T: Pod>(&self, x: i32, y: i32, w: i32, h: i32, d: &[T]) { assert!(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= self.w && y + h <= self.h, "texture update {x},{y} {w}x{h} outside of {}x{}", self.w, self.h); let need = w as usize * h as usize * Self::texel(self.fmt); assert_eq!(std::mem::size_of_val(d), need, "texture update {w}x{h}: got {} bytes, need {need}", std::mem::size_of_val(d));
         self.bind(0); unsafe { self.gl.glPixelStorei(0x0CF5, 1); self.gl.glTexSubImage2D(0x0DE1, 0, x, y, w, h, self.fmt.1, self.fmt.2, d.as_ptr() as _); } }
+    /// Fill from the bound target of the same size: its depth for a depth texture, else its colour.
+    pub(crate) fn copy(&self) { let (_, w, h) = self.gl.current_fbo(); assert_eq!((w, h), (self.w, self.h), "Tex::copy: target of another size"); self.bind(0); unsafe { self.gl.glCopyTexSubImage2D(0x0DE1, 0, 0, 0, 0, 0, w, h) } }
     fn texel(f: Fmt) -> usize { match f.1 { 0x1908 if f.2 == 0x1406 => 16, 0x1903 if f.2 == 0x1401 => 1, _ => 4 } }
     pub fn bind(&self, unit: u32) { unsafe { self.gl.glActiveTexture(0x84C0 + unit); self.gl.glBindTexture(0x0DE1, self.id); } }
 }
@@ -178,7 +185,7 @@ impl Array4 {
 }
 
 /// Offscreen image, optionally with depth.
-pub struct Target { gl: Rc<Gl>, fbo: u32, pub color: Tex, _depth: Option<Tex>, pub w: i32, pub h: i32 }
+pub struct Target { gl: Rc<Gl>, fbo: u32, pub color: Tex, pub(crate) depth: Option<Tex>, pub w: i32, pub h: i32 }
 impl Target {
     pub fn new(gl: &Rc<Gl>, w: i32, h: i32, depth: bool) -> Target { Self::with(gl, Tex::new::<u8>(gl, w, h, RGBA8, None), depth) }
     /// Four floats per pixel, for simulations in fragment shaders: draw into one while reading the other, then `std::mem::swap`. Fill the start state with `color.update(..)`.
@@ -187,7 +194,7 @@ impl Target {
         let dt = depth.then(|| Tex::new::<f32>(gl, w, h, DEPTH, None)); let mut fbo = 0; let old = gl.current_fbo();
         gl.glGenFramebuffers(1, &mut fbo); gl.glBindFramebuffer(0x8D40, fbo); gl.glFramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, color.id, 0); if let Some(d) = &dt { gl.glFramebufferTexture2D(0x8D40, 0x8D00, 0x0DE1, d.id, 0); }
         let s = gl.glCheckFramebufferStatus(0x8D40); assert_eq!(s, 0x8CD5, "framebuffer {w}x{h} depth={depth} incomplete: status 0x{s:04X}"); gl.bind_fbo(old.0, old.1, old.2);
-        Target { gl: gl.clone(), fbo, color, _depth: dt, w, h }
+        Target { gl: gl.clone(), fbo, color, depth: dt, w, h }
     } }
     pub fn bind(&self) { self.gl.bind_fbo(self.fbo, self.w, self.h); }
     /// RGBA pixels, top row first.
@@ -196,7 +203,7 @@ impl Target {
     /// Values of a float target, in the order of the texture (row 0 first).
     pub fn floats(&self) -> Vec<[f32; 4]> { let old = self.gl.current_fbo(); self.bind(); let mut b = vec![[0f32; 4]; self.w as usize * self.h as usize]; unsafe { self.gl.glReadPixels(0, 0, self.w, self.h, 0x1908, 0x1406, b.as_mut_ptr() as _); } self.gl.bind_fbo(old.0, old.1, old.2); b }
     /// Depth values 0..1, top row first.
-    pub fn depths(&self) -> Vec<f32> { assert!(self._depth.is_some(), "Target::depths(): created without depth"); let old = self.gl.current_fbo(); self.bind(); let (w, h) = (self.w as usize, self.h as usize); let mut b = vec![0f32; w * h];
+    pub fn depths(&self) -> Vec<f32> { assert!(self.depth.is_some(), "Target::depths(): created without depth"); let old = self.gl.current_fbo(); self.bind(); let (w, h) = (self.w as usize, self.h as usize); let mut b = vec![0f32; w * h];
         unsafe { self.gl.glReadPixels(0, 0, self.w, self.h, 0x1902, 0x1406, b.as_mut_ptr() as _); } self.gl.bind_fbo(old.0, old.1, old.2); (0..h).rev().flat_map(|y| b[y * w..(y + 1) * w].iter().copied()).collect() }
 }
 impl Drop for Target { fn drop(&mut self) { unsafe { self.gl.glDeleteFramebuffers(1, &self.fbo) } } }

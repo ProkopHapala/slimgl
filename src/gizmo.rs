@@ -4,13 +4,17 @@ use crate::{math::*, sys::{self, Event}, view3d::*};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum Tool { Move, Turn, Scale }
 /// What one mouse motion did. `apply` gives the new place of a point.
 #[derive(Clone, Copy, PartialEq, Debug)] pub struct Step { pub pivot: V3, pub shift: V3, pub turn: Quat, /** along the axes of the gizmo */ pub scale: V3, axes: Quat }
-impl Step { pub fn apply(&self, p: V3) -> V3 { let c = [-self.axes[0], -self.axes[1], -self.axes[2], self.axes[3]]; let q = qrot(c, sub(p, self.pivot)); let q = qrot(self.axes, std::array::from_fn(|k| q[k] * self.scale[k])); add(add(self.pivot, self.shift), qrot(self.turn, q)) } }
+impl Step {
+    /// Only the scaling, of a vector.
+    pub fn stretch(&self, v: V3) -> V3 { let q = qrot(qconj(self.axes), v); qrot(self.axes, std::array::from_fn(|k| q[k] * self.scale[k])) }
+    pub fn apply(&self, p: V3) -> V3 { add(add(self.pivot, self.shift), qrot(self.turn, self.stretch(sub(p, self.pivot)))) }
+}
 
 /// Handle 0, 1, 2 = x, y, z; 3 = the centre: free motion parallel to the screen, or scaling in all directions.
-pub struct Gizmo { pub pos: V3, /** directions of the axes */ pub rot: Quat, pub tool: Tool, /** length in pixels */ pub px: f32, hot: Option<usize>, grab: Option<(usize, [f32; 2])> }
+pub struct Gizmo { pub pos: V3, /** directions of the axes */ pub rot: Quat, pub tool: Tool, /** the mouse moves and turns only the handles, so that the next turn or scaling is around another point; steps do nothing */ pub pivot: bool, /** length in pixels */ pub px: f32, hot: Option<usize>, grab: Option<(usize, [f32; 2])> }
 impl Default for Gizmo { fn default() -> Self { Self::new() } }
 impl Gizmo {
-    pub fn new() -> Gizmo { Gizmo { pos: [0.; 3], rot: [0., 0., 0., 1.], tool: Tool::Move, px: 80., hot: None, grab: None } }
+    pub fn new() -> Gizmo { Gizmo { pos: [0.; 3], rot: [0., 0., 0., 1.], tool: Tool::Move, pivot: false, px: 80., hot: None, grab: None } }
     fn axis(&self, k: usize) -> V3 { let mut e = [0.; 3]; e[k] = 1.; qrot(self.rot, e) }
     fn len(&self, cam: &Camera) -> f32 { self.px * cam.pixel_at(self.pos) }
     fn ring(&self, k: usize, l: f32) -> impl Iterator<Item = V3> + '_ { let (x, y) = (self.axis((k + 1) % 3), self.axis((k + 2) % 3)); (0..=48).map(move |i| { let (s, c) = (i as f32 * std::f32::consts::TAU / 48.).sin_cos(); madd(madd(self.pos, x, l * c), y, l * s) }) }
@@ -32,7 +36,7 @@ impl Gizmo {
                         let angle = match (a, b) { (Some(a), Some(b)) if side > 0.2 => { let (a, b) = (sub(a, self.pos), sub(b, self.pos)); dot(n, cross(a, b)).atan2(dot(a, b)) } _ => { let t = cross(n, cam.fwd()); let u = [dot(t, cam.right()), dot(t, cam.up())]; -((x - m[0]) * u[0] - (y - m[1]) * u[1]) / self.px } }; // a ring seen from the side: follow the motion along it
                         s.turn = qaxis(n, angle); self.rot = qunit(qmul(s.turn, self.rot)); }
                     _ => { let a = self.axis(k); let (Some(t0), Some(t1)) = (along(self.pos, a, r0), along(self.pos, a, r1)) else { return Some(s) }; if self.tool == Tool::Move { s.shift = mul(a, t1 - t0); } else { let l = self.len(cam) * 0.1; s.scale[k] = t1.max(l) / t0.max(l); } } }
-                self.pos = add(self.pos, s.shift); Some(s) }
+                self.pos = add(self.pos, s.shift); Some(if self.pivot { none } else { s }) }
             _ => None } }
     pub fn grabbed(&self) -> bool { self.grab.is_some() }
     /// Add the handles to `l` (with `on_top` set).

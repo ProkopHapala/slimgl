@@ -31,6 +31,13 @@ pub fn qarc(a: V3, b: V3) -> Quat { let c = cross(a, b); qunit([c[0], c[1], c[2]
 pub const M4_ID: M4 = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
 pub fn mmul(a: &M4, b: &M4) -> M4 { std::array::from_fn(|k| { let (c, r) = (k / 4, k % 4); (0..4).map(|i| a[i * 4 + r] * b[c * 4 + i]).sum() }) }
 pub fn mvec(m: &M4, v: [f32; 4]) -> [f32; 4] { std::array::from_fn(|r| (0..4).map(|c| m[c * 4 + r] * v[c]).sum()) }
+pub fn qconj(q: Quat) -> Quat { [-q[0], -q[1], -q[2], q[3]] }
+/// Point moved by an affine matrix.
+pub fn mpoint(m: &M4, p: V3) -> V3 { xyz(mvec(m, [p[0], p[1], p[2], 1.])) }
+/// Direction or half axis: without the translation.
+pub fn mdir(m: &M4, v: V3) -> V3 { xyz(mvec(m, [v[0], v[1], v[2], 0.])) }
+/// Inverse of an affine matrix (last row 0 0 0 1).
+#[track_caller] pub fn minv(m: &M4) -> M4 { let (a, b, c, o) = ([m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]], [m[12], m[13], m[14]]); let d = dot(cross(a, b), c); assert!(d != 0. && d.is_finite(), "minv(): flat matrix, determinant {d}: {m:?}"); let r = [mul(cross(b, c), 1. / d), mul(cross(c, a), 1. / d), mul(cross(a, b), 1. / d)]; [r[0][0], r[1][0], r[2][0], 0., r[0][1], r[1][1], r[2][1], 0., r[0][2], r[1][2], r[2][2], 0., -dot(r[0], o), -dot(r[1], o), -dot(r[2], o), 1.] }
 /// Rigid placement of a model: rotation, uniform scale, translation.
 pub fn mplace(q: Quat, s: f32, t: V3) -> M4 { let (x, y, z) = (mul(qrot(q, [1., 0., 0.]), s), mul(qrot(q, [0., 1., 0.]), s), mul(qrot(q, [0., 0., 1.]), s)); [x[0], x[1], x[2], 0., y[0], y[1], y[2], 0., z[0], z[1], z[2], 0., t[0], t[1], t[2], 1.] }
 

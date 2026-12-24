@@ -1,0 +1,34 @@
+//! Passes over a finished 3D picture: `Layers` = correct transparency of everything, whatever the order; `Edges` = smooth outlines of everything.
+use crate::gpu::*;
+use std::rc::Rc;
+
+const TOP: &str = "uniform sampler2D T; out vec4 o; void main(){ vec4 c=texelFetch(T,ivec2(gl_FragCoord.xy),0); o=vec4(c.rgb*c.a,c.a); }";
+const PUT: &str = "uniform sampler2D T; out vec4 o; void main(){ o=texelFetch(T,ivec2(gl_FragCoord.xy),0); }";
+
+/// Transparent things in the right order at every pixel, also where they cut through each other and inside one object: the nearest surface is drawn, then the
+/// nearest behind it, and so on (depth peeling, Everitt 2001). Surfaces may be meshes, `Solids`, `March`, spheres, sticks or fields. Draw after everything solid.
+/// Every layer draws everything again, so keep `n` small: 4 shows the front and back of two bodies; what lies deeper is left out.
+pub struct Layers { gl: Rc<Gl>, a: [Target; 2], solid: Tex, sum: Target, top: Shader, put: Shader, none: Empty, /** number of layers */ pub n: usize }
+impl Layers {
+    pub fn new(gl: &Rc<Gl>, n: usize) -> Layers { let (_, w, h) = gl.current_fbo(); let t = |d| Target::new(gl, w, h, d); Layers { gl: gl.clone(), a: [t(true), t(true)], solid: Tex::new::<f32>(gl, w, h, DEPTH, None), sum: t(false), top: Shader::new(gl, FULL, TOP), put: Shader::new(gl, FULL, PUT), none: Empty::new(gl), n } }
+    /// `f` draws all translucent things, in any order; it is called once for each layer.
+    pub fn draw(&mut self, mut f: impl FnMut()) { let gl = &self.gl; let (id, w, h) = gl.current_fbo(); if (self.sum.w, self.sum.h) != (w, h) { *self = Layers::new(&gl.clone(), self.n); } let gl = &self.gl;
+        self.solid.copy(); self.sum.bind(); gl.clear(0); self.a[1].bind(); gl.clear_depth(0.);
+        for k in 0..self.n { let (cur, prev) = (&self.a[k & 1], &self.a[1 - (k & 1)]); cur.bind(); gl.clear(0); gl.layer.set(Some([prev.depth.as_ref().unwrap().id, self.solid.id])); f(); gl.layer.set(None); self.sum.bind(); gl.state(false, false, Blend::Under, false); cur.color.bind(0); self.top.bind().i("T", 0); self.none.strips(4, 1); }
+        gl.bind_fbo(id, w, h); gl.state(false, false, Blend::Premul, false); self.sum.color.bind(0); self.put.bind().i("T", 0); self.none.strips(4, 1); }
+}
+
+// Finds edges by brightness, walks along each to both ends and mixes the two sides as much as the true edge covers the pixel (after FXAA 3.11, T. Lottes).
+const FX: &str = "uniform sampler2D T; uniform vec2 Px; out vec4 o; float lum(vec3 c){ return dot(sqrt(c),vec3(.3,.59,.11)); } float L(vec2 p){ return lum(textureLod(T,p*Px,0.).rgb); }
+void main(){ vec2 p=gl_FragCoord.xy; vec3 c=texelFetch(T,ivec2(p),0).rgb; float m=lum(c), n=L(p+vec2(0,1)), s=L(p-vec2(0,1)), e=L(p+vec2(1,0)), w=L(p-vec2(1,0)); float hi=max(m,max(max(n,s),max(e,w))), lo=min(m,min(min(n,s),min(e,w))), r=hi-lo; if(r<max(.04,hi*.1)) discard;
+  float ne=L(p+1.), sw=L(p-1.), nw=L(p+vec2(-1,1)), se=L(p+vec2(1,-1)); float eh=abs(nw+sw-2.*w)+2.*abs(n+s-2.*m)+abs(ne+se-2.*e), ev=abs(nw+ne-2.*n)+2.*abs(e+w-2.*m)+abs(sw+se-2.*s); bool h=eh>=ev;
+  float a=h?s:w, b=h?n:e, ga=abs(a-m), gb=abs(b-m), sg=ga>=gb?-1.:1., g=.25*max(ga,gb), mid=.5*(m+(ga>=gb?a:b)); vec2 up=h?vec2(0,sg):vec2(sg,0), al=h?vec2(1,0):vec2(0,1), q=p+up*.5;
+  float d1=0.,d2=0.,v1=0.,v2=0.; bool f1=false,f2=false; for(int i=0;i<10;i++){ float st=i<4?1.:i<7?2.:4.; if(!f1){ d1+=st; v1=L(q-al*d1)-mid; f1=abs(v1)>=g; } if(!f2){ d2+=st; v2=L(q+al*d2)-mid; f2=abs(v2)>=g; } if(f1&&f2) break; }
+  float v=d1<d2?v1:v2, k=(v<0.)!=(m<mid)?.5-min(d1,d2)/(d1+d2):0.; float av=(2.*(n+s+e+w)+ne+nw+se+sw)/12., x=smoothstep(0.,1.,clamp(abs(av-m)/r,0.,1.)); k=max(k,x*x*.5); o=vec4(textureLod(T,(p+up*k)*Px,0.).rgb,1); }";
+/// Smooth outlines for meshes, solids, ray-marched shapes, seams: one pass over the picture, no matter how much is in it. Call after the 3D view and before the GUI, whose text it would blur.
+pub struct Edges { gl: Rc<Gl>, tex: Tex, sh: Shader, none: Empty }
+impl Edges {
+    pub fn new(gl: &Rc<Gl>) -> Edges { let (_, w, h) = gl.current_fbo(); Edges { gl: gl.clone(), tex: Tex::new::<u8>(gl, w, h, RGBA8L, None), sh: Shader::new(gl, FULL, FX), none: Empty::new(gl) } }
+    /// `r` = the part of the window with the 3D view, e.g. `gui.free_rect()`.
+    pub fn draw(&mut self, r: [i32; 4]) { let gl = &self.gl; let (_, w, h) = gl.current_fbo(); if (self.tex.w, self.tex.h) != (w, h) { *self = Edges::new(&gl.clone()); } let gl = &self.gl; self.tex.copy(); gl.viewport(r); gl.state(false, false, Blend::Off, false); self.sh.bind().i("T", 0).v2("Px", [1. / w as f32, 1. / h as f32]); self.none.strips(4, 1); }
+}

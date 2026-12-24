@@ -70,7 +70,7 @@ impl Camera {
         Event::Wheel { dy, .. } => { self.zoom = (self.zoom * 0.9f32.powf(dy)).clamp(self.radius * 1e-4, self.radius * 1e3); true }
         Event::KeyDown { key, .. } if key == b'p' as i32 => { self.persp = !self.persp; true }
         _ => false } }
-    pub(crate) fn set(&self, gl: &Gl, s: &Shader) { gl.viewport([self.x, self.y, self.w, self.h].map(|x| x as i32)); s.bind().m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
+    pub(crate) fn set(&self, gl: &Gl, s: &Shader) { gl.viewport([self.x, self.y, self.w, self.h].map(|x| x as i32)); if let Some(l) = gl.layer.get() { gl.bind_id(6, l[0]); gl.bind_id(7, l[1]); } s.bind().f("Lm", gl.layer.get().is_some() as i32 as f32).i("Lp", 6).i("Ls", 7).m4("VP", &self.view_proj()).v3("Eye", self.eye()).v3("Fwd", self.fwd()).v3("Rt", self.right()).v3("Up", self.up()).v4("Vp", [self.w, self.h, self.persp as i32 as f32, self.pixel()]); }
 }
 #[allow(unused)] use sys::RIGHT;
 
@@ -80,7 +80,9 @@ vec3 dirTo(vec3 p){ return Vp.z>.5?normalize(p-Eye):Fwd; }
 float shade(vec3 n){ vec3 v=vec3(dot(n,Rt),dot(n,Up),-dot(n,Fwd)); return .35+.65*max(dot(v,vec3(.30,.50,.81)),0.); }
 vec4 unpack(uint c){ return vec4(c>>16&255u,c>>8&255u,c&255u,c>>24)/255.; }\n";
 pub(crate) const POS: &str = "uniform sampler2D P,Q; vec4 at(sampler2D t,int i){ return texelFetch(t,ivec2(i&1023,i>>10),0); }\n";
-pub(crate) const ZOUT: &str = "void setDepth(vec3 h){ vec4 c=VP*vec4(h,1); float z=c.z/c.w*.5+.5; if(c.w<=0.||z<0.||z>1.) discard; gl_FragDepth=z; }\n";
+// While `Layers` draws (Lm = 1): only what lies behind the previous layer (Lp) and in front of the solid things (Ls). The same surface gives exactly the same depth in every pass, so no tolerance is needed.
+pub(crate) const LAYER: &str = "uniform sampler2D Lp,Ls; uniform float Lm; float was(){ return Lm>.5?texelFetch(Lp,ivec2(gl_FragCoord.xy),0).r:-1.; } void layer(float z){ if(Lm>.5&&(z<=was()||z>=texelFetch(Ls,ivec2(gl_FragCoord.xy),0).r)) discard; }\n";
+pub(crate) const ZOUT: &str = "float zof(vec3 h){ vec4 c=VP*vec4(h,1); return c.w<=0.?-1.:c.z/c.w*.5+.5; } void setDepth(vec3 h){ float z=zof(h); if(z<0.||z>1.) discard; layer(z); gl_FragDepth=z; }\n";
 
 const PXW: &str = "float pxw(vec4 h){ return (VP*vec4(Up,0)).y*.5*Vp.y/h.w; }\n"; // pixels per world unit at a clip-space point
 // Quad perpendicular to the ray through the centre; in perspective it is enlarged to the tangent cone (d/sqrt(d^2-r^2)).
@@ -90,7 +92,7 @@ void main(){ c=at(P,int(a.x)); c.w*=Rs; col=unpack(a.y); q=vec2(gl_VertexID&1,gl
   vec3 u=normalize(cross(d,abs(dot(d,Up))<.99?Up:Rt)), v=cross(u,d); wp=c.xyz+(u*q.x+v*q.y)*s; gl_Position=VP*vec4(wp,1); }";
 const RIMD: &str = "float rimd(vec2 q){ float r=length(q); return (r-1.)/max(length(vec2(dFdx(r),dFdy(r))),1e-9); }\n"; // pixels outside the silhouette |q|=1
 const SPH_F: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; uniform float Sm; out vec4 o;
-void main(){ if(Sm>0.&&rimd(q)>-Sm) discard; vec3 d=dirTo(wp), p=wp-c.xyz; float b=dot(p,d), k=b*b-dot(p,p)+c.w*c.w; if(k<0.) discard; vec3 h=p-d*(b+sqrt(k)); setDepth(h+c.xyz); o=vec4(col.rgb*shade(h/c.w),col.a); }";
+void main(){ if(Sm>0.&&rimd(q)>-Sm) discard; vec3 d=dirTo(wp), p=wp-c.xyz; float b=dot(p,d), k=b*b-dot(p,p)+c.w*c.w; if(k<0.) discard; k=sqrt(k); vec3 h=p-d*(b+k); float f=1.; if(zof(h+c.xyz)<=was()){ h=p-d*(b-k); f=-1.; } /* its back side, for `Layers` */ setDepth(h+c.xyz); o=vec4(col.rgb*shade(h/c.w*f),col.a); }";
 const GLOW_F: &str = "in vec3 wp; in vec2 q; flat in vec4 c; flat in vec4 col; out vec4 o; void main(){ float r=dot(q,q); if(r>1.) discard; o=vec4(col.rgb,col.a*(1.-r)*(1.-r)); }";
 
 // Sticks and arrows: 14-vertex strip of a bounding box, back faces only, then an exact capped cone (after Inigo Quilez, iCappedCone).
@@ -157,7 +159,7 @@ impl GraphView {
     pub fn new(gl: &Rc<Gl>, font: &Rc<Tex>) -> GraphView {
         let sh = |v: &[&str], f: &[&str]| Shader::new(gl, &format!("{COM}{POS}{}", v.concat()), &format!("{COM}{}", f.concat()));
         GraphView { gl: gl.clone(), pos: Array4::new(gl, 1), vec: Array4::new(gl, 1), pts: VBuf::new(gl, &[Attr::U(2)], true), stk: VBuf::new(gl, &[Attr::U(4), Attr::F(2)], true), lab: VBuf::new(gl, &[Attr::U(4)], true), sel: VBuf::new(gl, &[Attr::U(2)], true), outline: 3., none: Empty::new(gl), font: font.clone(), stage: vec![],
-            sph: sh(&[PT_V], &[RIMD, ZOUT, SPH_F]), glow: sh(&[PT_V], &[GLOW_F]), stick: sh(&[ST_OUT, PXW, BOX, STK_V], &[ZOUT, STK_F]), arrow: sh(&[ST_OUT, PXW, BOX, ARW_V], &[ZOUT, STK_F]), flat: sh(&[SEG_BODY, FLT_V], &[LIN_F]), label: sh(&[LAB_V], &[LAB_F]), sph_s: sh(&[PXW, PT_SV], &[RIMD, PT_SF]), stick_s: sh(&[PXW, STK_S, STK_V], &[STK_SF]), arrow_s: sh(&[PXW, STK_S, ARW_V], &[STK_SF]), smooth: true,
+            sph: sh(&[PT_V], &[RIMD, LAYER, ZOUT, SPH_F]), glow: sh(&[PT_V], &[GLOW_F]), stick: sh(&[ST_OUT, PXW, BOX, STK_V], &[LAYER, ZOUT, STK_F]), arrow: sh(&[ST_OUT, PXW, BOX, ARW_V], &[LAYER, ZOUT, STK_F]), flat: sh(&[SEG_BODY, FLT_V], &[LIN_F]), label: sh(&[LAB_V], &[LAB_F]), sph_s: sh(&[PXW, PT_SV], &[RIMD, PT_SF]), stick_s: sh(&[PXW, STK_S, STK_V], &[STK_SF]), arrow_s: sh(&[PXW, STK_S, ARW_V], &[STK_SF]), smooth: true,
             style: PointStyle::Sphere, point_scale: 1., stick_scale: 1., line_px: 0., label_size: 8., label_px: true, label_offset: [0.; 2], label_color: 0xFF000000, arrow_scale: 1., arrow_radius: 0.05, arrow_color: 0xFF20A020 }
     }
     /// Positions xyz + radius. The only call needed when things move.
@@ -176,13 +178,13 @@ impl GraphView {
     fn check(&self) { // an index beyond the positions would read stale memory and draw nonsense without any error
         let m = [("points", self.pts.n), ("sticks", self.stk.n)]; assert!(self.pos.n > 0 || m.iter().all(|x| x.1 == 0), "GraphView: {m:?} set but there are no positions"); assert!(self.vec.n == 0 || self.vec.n == self.pos.n, "GraphView: {} arrows for {} positions", self.vec.n, self.pos.n); }
     pub fn draw(&self, cam: &Camera) {
-        self.check(); let g = &self.gl; let bind = |s: &Shader| { cam.set(g, s); s.i("P", 1).i("Q", 2).i("T", 0).f("Rs", 1.).f("Sm", if self.smooth { 0.5 } else { 0. }).f("Ow", 0.); }; self.pos.tex.bind(1); self.vec.tex.bind(2); self.font.bind(0);
+        self.check(); let g = &self.gl; let soft = self.smooth && g.layer.get().is_none(); /* fringes would count as layers */ let bind = |s: &Shader| { cam.set(g, s); s.i("P", 1).i("Q", 2).i("T", 0).f("Rs", 1.).f("Sm", if soft { 0.5 } else { 0. }).f("Ow", 0.); }; self.pos.tex.bind(1); self.vec.tex.bind(2); self.font.bind(0);
         // Solid things first: antialiased lines write depth at their soft edges too and would cut gaps into anything drawn later behind them.
         let glow = self.style == PointStyle::Glow; let points = || if self.point_scale > 0. { let s = if glow { &self.glow } else { &self.sph }; g.state(true, !glow, if glow { Blend::Add } else { Blend::Off }, false); bind(s); s.f("Rs", self.point_scale); self.pts.strips(4); };
         if !glow { points(); }
         if self.stick_scale > 0. { if self.line_px > 0. { g.state(true, true, Blend::Alpha, false); bind(&self.flat); self.flat.f("Lw", self.line_px); self.stk.strips(4); } else { g.state(true, true, Blend::Off, true); bind(&self.stick); self.stick.f("Rs", self.stick_scale); self.stk.strips(14); } }
         if self.vec.n > 0 { let c = unpack(self.arrow_color); g.state(true, true, Blend::Off, true); bind(&self.arrow); self.arrow.v4("Ar", [self.arrow_scale, self.arrow_radius, 0., 0.]).v4("Ac", c); self.none.strips(14, 2 * self.vec.n); }
-        if self.smooth { g.state(true, false, Blend::Alpha, false);
+        if soft { g.state(true, false, Blend::Alpha, false);
             if !glow && self.point_scale > 0. { bind(&self.sph_s); self.sph_s.f("Rs", self.point_scale); self.pts.strips(4); }
             if self.stick_scale > 0. && self.line_px <= 0. { bind(&self.stick_s); self.stick_s.f("Rs", self.stick_scale); self.stk.strips(10); }
             if self.vec.n > 0 { bind(&self.arrow_s); self.arrow_s.v4("Ar", [self.arrow_scale, self.arrow_radius, 0., 0.]).v4("Ac", unpack(self.arrow_color)); self.none.strips(10, 2 * self.vec.n); } }
@@ -211,11 +213,11 @@ impl Lines {
     /// x red, y green, z blue.
     pub fn axes(&mut self, o: V3, l: f32, w: f32) { for (k, c) in [0xFFE03030, 0xFF30B030, 0xFF4060F0].into_iter().enumerate() { let mut e = o; e[k] += l; self.line(o, e, w, c); } }
     pub fn aabb(&mut self, lo: V3, hi: V3, w: f32, c: u32) { let p = |i: usize| -> V3 { std::array::from_fn(|k| if i >> k & 1 != 0 { hi[k] } else { lo[k] }) }; for i in 0..8 { for k in 0..3 { if i >> k & 1 == 0 { self.line(p(i), p(i | 1 << k), w, c); } } } }
-    /// Grid in the plane through `o` spanned by `u`, `v`, reaching `n` cells each way.
     /// Unit cell: parallelepiped from corner `o` along the vectors `a`, repeated `n` times in each direction (periodic images).
     pub fn cell(&mut self, o: V3, a: [V3; 3], n: [i32; 3], w: f32, c: u32) { for k in 0..3 { let (u, v) = ((k + 1) % 3, (k + 2) % 3); for i in 0..=n[u] { for j in 0..=n[v] { let p = madd(madd(o, a[u], i as f32), a[v], j as f32); self.line(p, madd(p, a[k], n[k] as f32), w, c); } } } }
     /// Three crossing lines marking a point.
     pub fn cross(&mut self, p: V3, r: f32, w: f32, c: u32) { for k in 0..3 { let mut d = [0.; 3]; d[k] = r; self.line(sub(p, d), add(p, d), w, c); } }
+    /// Grid in the plane through `o` spanned by `u`, `v`, reaching `n` cells each way.
     pub fn grid(&mut self, o: V3, u: V3, v: V3, n: i32, w: f32, c: u32) { let m = n as f32; for i in -n..=n { let i = i as f32; for (a, b) in [(u, v), (v, u)] { let p = madd(o, a, i); self.line(madd(p, b, -m), madd(p, b, m), w, c); } } }
     pub fn upload(&mut self) { self.buf.upload(&self.seg) }
     pub fn draw(&self, cam: &Camera) { self.gl.state(!self.on_top, false, Blend::Alpha, false); cam.set(&self.gl, &self.sh); self.buf.strips(4); }
@@ -227,7 +229,7 @@ unsafe impl Pod for Vert {}
 pub struct Mesh { gl: Rc<Gl>, none: Array4, sh: Shader, buf: VBuf, v: Vec<Vert>, translucent: bool, /** model to world */ pub model: M4 }
 impl Mesh {
     pub fn new(gl: &Rc<Gl>) -> Mesh { let v = format!("{COM}layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in uint c; uniform mat4 M; uniform sampler2D I; uniform float Im; out vec3 N,W; out vec4 col; vec3 rot(vec4 q,vec3 v){{ vec3 t=2.*cross(q.xyz,v); return v+q.w*t+cross(q.xyz,t); }}
-void main(){{ vec4 w=M*vec4(p,1); N=mat3(M)*n; if(Im>.5){{ int i=gl_InstanceID*2; vec4 a=texelFetch(I,ivec2(i&1023,i>>10),0), q=texelFetch(I,ivec2((i&1023)+1,i>>10),0); w.xyz=a.xyz+rot(q,w.xyz)*a.w; N=rot(q,N); }} W=w.xyz; col=unpack(c); gl_Position=VP*w; }}"); let f = format!("{COM}in vec3 N,W; in vec4 col; out vec4 o; void main(){{ vec3 n=normalize(N); if(dot(n,dirTo(W))>0.) n=-n; o=vec4(col.rgb*shade(n),col.a); }}");
+void main(){{ vec4 w=M*vec4(p,1); N=mat3(cross(M[1].xyz,M[2].xyz),cross(M[2].xyz,M[0].xyz),cross(M[0].xyz,M[1].xyz))*n; /* right also when scaled unevenly */ if(Im>.5){{ int i=gl_InstanceID*2; vec4 a=texelFetch(I,ivec2(i&1023,i>>10),0), q=texelFetch(I,ivec2((i&1023)+1,i>>10),0); w.xyz=a.xyz+rot(q,w.xyz)*a.w; N=rot(q,N); }} W=w.xyz; col=unpack(c); gl_Position=VP*w; }}"); let f = format!("{COM}{LAYER}in vec3 N,W; in vec4 col; out vec4 o; void main(){{ layer(gl_FragCoord.z); vec3 n=normalize(N); if(dot(n,dirTo(W))>0.) n=-n; o=vec4(col.rgb*shade(n),col.a); }}");
         Mesh { gl: gl.clone(), none: Array4::new(gl, 1), sh: Shader::new(gl, &v, &f), buf: VBuf::new(gl, &[Attr::F(3), Attr::F(3), Attr::U(1)], false), v: vec![], translucent: false, model: M4_ID } }
     pub fn clear(&mut self) { self.v.clear(); self.translucent = false; }
     /// Triangle with a normal and colour per vertex.

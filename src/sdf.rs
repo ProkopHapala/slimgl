@@ -33,17 +33,19 @@ vec4 melt(vec4 a,vec4 b,float k){ return vec4(mix(b.rgb,a.rgb,clamp(.5+.5*(b.w-a
 
 const MARCH_V: &str = "uniform vec3 Lo,Hi; out vec3 wp; void main(){ int b=1<<gl_VertexID; vec3 k=vec3((0x287a&b)!=0,(0x02af&b)!=0,(0x31e3&b)!=0); wp=mix(Lo,Hi,k); gl_Position=VP*vec4(wp,1); }";
 // The back faces of the box start the pixels, so it also works with the eye inside. Accuracy is a fraction of a pixel at the depth reached.
-const MARCH_F: &str = "in vec3 wp; uniform vec3 Lo,Hi; uniform float Relax; uniform int Steps; out vec4 o;
-void main(){ vec3 d=dirTo(wp), a=(Lo-wp)/d, b=(Hi-wp)/d, m=min(a,b); float far=Vp.z>.5?length(wp-Eye):1e30, t=max(max(max(m.x,m.y),m.z),-far), px=Vp.w; vec4 c;
-  for(int i=0;;i++){ if(t>0.||i>=Steps) discard; vec3 p=wp+d*t; if(Vp.z>.5) px=Vp.w*(far+t)*Pd; c=map(p); if(c.w<px*.05) break; t+=c.w*Relax; }
-  vec3 p=wp+d*t; vec2 e=vec2(px,-px)*.5; vec3 n=normalize(e.xyy*map(p+e.xyy).w+e.yyx*map(p+e.yyx).w+e.yxy*map(p+e.yxy).w+e.xxx*map(p+e.xxx).w); setDepth(p); o=vec4(c.rgb*shade(n),1); }";
+const MARCH_F: &str = "in vec3 wp; uniform vec3 Lo,Hi; uniform float Relax; uniform int Steps; uniform float Al; out vec4 o;
+void main(){ vec3 d=dirTo(wp), a=(Lo-wp)/d, b=(Hi-wp)/d, m=min(a,b); float far=Vp.z>.5?length(wp-Eye):1e30, t=max(max(max(m.x,m.y),m.z),-far), px=Vp.w; vec4 c; float z=was(), side=1.; bool away=true;
+  if(z>=1.) discard; if(z>0.){ z=z*2.-1.; vec4 u=VP*vec4(wp,1), v=VP*vec4(d,0); t=max(t,(z*u.w-u.z)/(v.z-z*v.w)); if(Vp.z>.5) px=Vp.w*(far+t)*Pd; t+=px*.5; away=false; } /* `Layers`: on from the previous surface, but first clearly away from it, to either side */
+ 
+  for(int i=0;;i++){ if(t>0.||i>=Steps) discard; vec3 p=wp+d*t; if(Vp.z>.5) px=Vp.w*(far+t)*Pd; c=map(p); if(!away){ if(abs(c.w)<px*.05){ t+=px*.5; continue; } away=true; side=sign(c.w); } c.w*=side; if(c.w<px*.05) break; t+=c.w*Relax; }
+  vec3 p=wp+d*t; vec2 e=vec2(px,-px)*.5; vec3 n=normalize(e.xyy*map(p+e.xyy).w+e.yyx*map(p+e.yyx).w+e.yxy*map(p+e.yxy).w+e.xxx*map(p+e.xxx).w); if(Lm>.5&&dot(n,d)>0.) n=-n; setDepth(p); o=vec4(c.rgb*shade(n),Al); }";
 
 /// Ray marching: surfaces given by a distance function in GLSL, drawn inside a box with correct depth, so they mix with everything else that is solid.
 /// The source defines `vec4 map(vec3 p)`: colour and distance. It may use `GLSL`, `U[8]` (numbers from the program) and `at(P,i)`, i < `N` (positions, e.g. of a `GraphView`).
-pub struct March { gl: Rc<Gl>, sh: Shader, none: Empty, empty: Array4, pub u: [[f32; 4]; 8], /** give up after so many steps */ pub steps: i32, /** below 1 for a `map` that overestimates distances (twisted, displaced shapes) */ pub relax: f32 }
+pub struct March { gl: Rc<Gl>, sh: Shader, none: Empty, empty: Array4, pub u: [[f32; 4]; 8], /** give up after so many steps */ pub steps: i32, /** below 1 for a `map` that overestimates distances (twisted, displaced shapes) */ pub relax: f32, /** opacity, inside `Layers`; without it the surface is solid */ pub alpha: f32 }
 impl March {
     /// The error is the message of the compiler, with line numbers of `map`.
-    pub fn new(gl: &Rc<Gl>, map: &str) -> Result<March, String> { let sh = Shader::try_new(gl, &format!("{COM}{MARCH_V}"), &format!("{COM}{POS}{ZOUT}uniform int N; uniform vec4 U[8]; uniform float Pd;\n{GLSL}#line 1\n{map}\n{MARCH_F}"))?; Ok(March { gl: gl.clone(), sh, none: Empty::new(gl), empty: Array4::new(gl, 1), u: [[0.; 4]; 8], steps: 128, relax: 1. }) }
+    pub fn new(gl: &Rc<Gl>, map: &str) -> Result<March, String> { let sh = Shader::try_new(gl, &format!("{COM}{MARCH_V}"), &format!("{COM}{POS}{LAYER}{ZOUT}uniform int N; uniform vec4 U[8]; uniform float Pd;\n{GLSL}#line 1\n{map}\n{MARCH_F}"))?; Ok(March { gl: gl.clone(), sh, none: Empty::new(gl), empty: Array4::new(gl, 1), u: [[0.; 4]; 8], steps: 128, relax: 1., alpha: 1. }) }
     /// Draw what lies between the corners `lo` and `hi`: the smaller the box, the faster.
-    #[track_caller] pub fn draw(&self, cam: &Camera, lo: V3, hi: V3, pos: Option<&Array4>) { assert!((0..3).all(|k| lo[k] < hi[k]), "March: box {lo:?} .. {hi:?}"); let p = pos.unwrap_or(&self.empty); self.gl.state(true, true, Blend::Off, true); p.tex.bind(0); cam.set(&self.gl, &self.sh); self.sh.i("P", 0).i("N", p.n as i32).i("Steps", self.steps).f("Relax", self.relax).f("Pd", 1. / cam.dist()).v3("Lo", lo).v3("Hi", hi).v4s("U", &self.u); self.none.strips(14, 1); }
+    #[track_caller] pub fn draw(&self, cam: &Camera, lo: V3, hi: V3, pos: Option<&Array4>) { assert!((0..3).all(|k| lo[k] < hi[k]), "March: box {lo:?} .. {hi:?}"); let p = pos.unwrap_or(&self.empty); self.gl.state(true, true, Blend::Off, true); p.tex.bind(0); cam.set(&self.gl, &self.sh); self.sh.i("P", 0).i("N", p.n as i32).i("Steps", self.steps).f("Relax", self.relax).f("Al", self.alpha).f("Pd", 1. / cam.dist()).v3("Lo", lo).v3("Hi", hi).v4s("U", &self.u); self.none.strips(14, 1); }
 }

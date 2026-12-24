@@ -215,6 +215,10 @@ impl Gui {
     pub fn selection(&self, id: Id) -> Vec<usize> { match &self.nodes[id.0 as usize].kind { Kind::List { sel, .. } => (0..sel.len()).filter(|&i| sel[i]).collect(), Kind::Table { more, .. } => more.iter().copied().collect(), _ => panic!("gui: {id:?} is not a list or table") } }
     /// Put the selected rows of a table on the clipboard, columns separated by tabs; `cell` as in `fill_table`.
     pub fn copy_rows(&self, id: Id, mut cell: impl FnMut(usize, usize, &mut String)) { let Kind::Table { cols, more, .. } = &self.nodes[id.0 as usize].kind else { panic!("gui: {id:?} is not a table") }; let mut s = String::new(); for &r in more { for c in 0..cols.len() { if c > 0 { s.push('\t'); } cell(r, c, &mut s); } s.push('\n'); } sys::set_clipboard(&s); }
+    /// Has the user changed it since the last `sync`?
+    pub fn is_changed(&self, id: Id) -> bool { self.nodes[id.0 as usize].touched }
+    /// As if the user had changed it: the next `sync` passes the value of the widget to the variable.
+    pub fn set_changed(&mut self, id: Id) { self.node(id).touched = true; }
     /// Tie a widget to a variable: a change by the user goes into `v` (returns true), otherwise the widget shows `v`. Call it every frame for as many
     /// parameters as you like; nothing is rebuilt unless a shown value changes. For f64, f32, i32, usize, bool, String; usize also for `choice`.
     pub fn sync<T: Val>(&mut self, id: Id, v: &mut T) -> bool { let t = std::mem::take(&mut self.node(id).touched); if t { *v = T::get(self, id); } else { v.put(self, id); } t }

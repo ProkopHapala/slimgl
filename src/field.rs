@@ -25,12 +25,12 @@ const F2: &str = "uniform vec4 r,clip; uniform float H; out vec4 o; void main(){
 // One strip per grid cell; nodes sit at the texel centres of the values. A flat field needs only one cell.
 const V3S: &str = "uniform ivec2 N; uniform vec3 O,U,W; uniform float A; out vec2 uv; out vec3 p,n; vec3 at(vec2 t){ return O+U*t.x+W*t.y+normalize(cross(U,W))*(A==0.?0.:val(t)*A); }
 void main(){ ivec2 c=ivec2(gl_InstanceID%N.x,gl_InstanceID/N.x)+ivec2(gl_VertexID&1,gl_VertexID>>1); uv=vec2(c)/vec2(N); vec2 h=1./vec2(textureSize(F,0)), a=max(uv-h*vec2(1,0),0.), b=min(uv+h*vec2(1,0),1.), d=max(uv-h*vec2(0,1),0.), e=min(uv+h*vec2(0,1),1.); p=at(uv); n=cross(at(b)-at(a),at(e)-at(d)); gl_Position=VP*vec4(p,1); }";
-const F3: &str = "in vec2 uv; in vec3 p,n; uniform float Al,Sh; out vec4 o; void main(){ float v=val(uv); vec3 m=normalize(n); if(dot(m,dirTo(p))>0.) m=-m; vec3 c=lines(color(v),v); o=vec4(Sh>.5?c*shade(m):c,Al); }";
+const F3: &str = "in vec2 uv; in vec3 p,n; uniform float Al,Sh; out vec4 o; void main(){ layer(gl_FragCoord.z); float v=val(uv); vec3 m=normalize(n); if(dot(m,dirTo(p))>0.) m=-m; vec3 c=lines(color(v),v); o=vec4(Sh>.5?c*shade(m):c,Al); }";
 
 /// Shaders and texture of one field. Settings are changed through `&self`, so it can be shared as `Rc<Field>` between a plot and a 3D view.
 pub struct Field { gl: Rc<Gl>, /** one float per value; row 0 first */ pub tex: Tex, ramp: Tex, s2: Shader, s3: Shader, none: Empty, range: Cell<[f32; 2]>, step: Cell<f32>, line: Cell<(f32, u32)>, lin: Cell<bool> }
 impl Field {
-    pub fn new(gl: &Rc<Gl>, w: usize, h: usize) -> Field { let f3 = format!("{COM}{COMMON}{COLOR}{F3}"); Field { gl: gl.clone(), tex: Tex::new::<f32>(gl, w as i32, h as i32, R32F, None), ramp: Tex::new::<u32>(gl, 64, 1, RGBA8L, None), s2: Shader::new(gl, V2, &format!("{COMMON}{COLOR}{F2}")), s3: Shader::new(gl, &format!("{COM}{COMMON}{V3S}"), &f3), none: Empty::new(gl), range: Cell::new([0., 1.]), step: Cell::new(0.), line: Cell::new((1., 0xA0000000)), lin: Cell::new(true) }.colors(VIRIDIS) }
+    pub fn new(gl: &Rc<Gl>, w: usize, h: usize) -> Field { let f3 = format!("{COM}{LAYER}{COMMON}{COLOR}{F3}"); Field { gl: gl.clone(), tex: Tex::new::<f32>(gl, w as i32, h as i32, R32F, None), ramp: Tex::new::<u32>(gl, 64, 1, RGBA8L, None), s2: Shader::new(gl, V2, &format!("{COMMON}{COLOR}{F2}")), s3: Shader::new(gl, &format!("{COM}{COMMON}{V3S}"), &f3), none: Empty::new(gl), range: Cell::new([0., 1.]), step: Cell::new(0.), line: Cell::new((1., 0xA0000000)), lin: Cell::new(true) }.colors(VIRIDIS) }
     fn colors(self, r: Ramp) -> Field { self.set_ramp(r); self }
     /// All values, row by row.
     pub fn set(&self, v: &[f32]) { self.tex.update(0, 0, self.tex.w, self.tex.h, v) }
