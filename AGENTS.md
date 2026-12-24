@@ -49,11 +49,11 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 | `src/bvh.rs` | `Bvh`: tree of boxes for picking and selecting |
 | `src/gizmo.rs` | move, turn, scale handles |
 | `src/scene.rs` | `Scene`: tree of groups with pivots |
-| `src/bind.rs` | `Binds`: sliders and formulas tied to named numbers while the program runs |
+| `src/bind.rs` | `Binds`: sliders and formulas tied to named numbers while the program runs; `Formula`: one formula alone |
 | `src/curve.rs` | `Curve`: splines to edit and to travel along |
 | `src/layers.rs` | `Layers`: transparency in the right order; `Edges`: smooth outlines; `Steady`: no flicker while moving; `Slabs`: hidden pixels of ray-traced things rejected early |
 | `src/far.rs` | `Far`: thousands of copies of a complicated thing, from pictures with depth |
 | `src/dome.rs` | `Dome`: everything far away in tiles of pictures with depth around the player, renewed a few strips per frame; `Dome::soft` for clouds |
 | `src/files.rs` | file dialog made of ordinary widgets |
 | `src/font.bin` | made by `probes/fontgen/sdf.py` |
-| `player/` | separate crate, the only one with a dependency (Rhai): runs demos written as scripts, `player/demos/*.rhai`; `src/api.rs`: what scripts can call. DESIGN.md 13 |
+| `player/` | separate crate, the only one with a dependency (Rhai): demos described by scripts, `demos/*.rhai`. `src/world.rs`: the engine, moves and draws objects without the script; `src/api.rs`: what scripts can call; test: `cargo test --release --manifest-path player/Cargo.toml`. DESIGN.md 13 |

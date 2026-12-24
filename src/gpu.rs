@@ -170,6 +170,8 @@ impl Tex {
     /// Replace a rectangle of texels, rows in order. For simulations that draw pixels, and for parts of a large map.
     #[track_caller] pub fn update<T: Pod>(&self, x: i32, y: i32, w: i32, h: i32, d: &[T]) { assert!(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= self.w && y + h <= self.h, "texture update {x},{y} {w}x{h} outside of {}x{}", self.w, self.h); let need = w as usize * h as usize * Self::texel(self.fmt); assert_eq!(std::mem::size_of_val(d), need, "texture update {w}x{h}: got {} bytes, need {need}", std::mem::size_of_val(d));
         self.bind(0); unsafe { self.gl.glPixelStorei(0x0CF5, 1); self.gl.glTexSubImage2D(0x0DE1, 0, x, y, w, h, self.fmt.1, self.fmt.2, d.as_ptr() as _); } }
+    /// Draw into this texture with `f`, e.g. heights computed by a shader; then the target from before is bound again.
+    pub fn draw_into(&self, f: impl FnOnce()) { let gl = &self.gl; let old = gl.current_fbo(); let mut fbo = 0; unsafe { gl.glGenFramebuffers(1, &mut fbo); gl.bind_fbo(fbo, self.w, self.h); gl.glFramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, self.id, 0); let s = gl.glCheckFramebufferStatus(0x8D40); assert_eq!(s, 0x8CD5, "Tex::draw_into: cannot draw into this texture here, status 0x{s:04X}"); f(); gl.glDeleteFramebuffers(1, &fbo); } gl.bind_fbo(old.0, old.1, old.2); }
     /// Fill from the bound target of the same size: its depth for a depth texture, else its colour.
     pub(crate) fn copy(&self) { let (_, w, h) = self.gl.current_fbo(); assert_eq!((w, h), (self.w, self.h), "Tex::copy: target of another size"); self.bind(0); unsafe { self.gl.glCopyTexSubImage2D(0x0DE1, 0, 0, 0, 0, 0, w, h) } }
     fn texel(f: Fmt) -> usize { match f.1 { 0x1908 if f.2 == 0x1406 => 16, 0x1903 if f.2 == 0x1401 => 1, _ => 4 } }

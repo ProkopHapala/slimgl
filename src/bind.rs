@@ -31,6 +31,17 @@ impl<P: Props> Parser<'_, P> {
         if self.peek() == b'(' { let f = FUNS.iter().find(|f| f.0 == t).ok_or(format!("no function {t:?}"))?.1; self.i += 1; self.sum()?; if self.peek() != b')' { return Err("missing )".into()); } self.i += 1; self.out.push(Op::Fun(f)); return Ok(()); }
         if t == "pi" { self.out.push(Op::Num(std::f64::consts::PI)); return Ok(()); } let v = self.b.lookup(&t, self.p).ok_or(format!("unknown name {t:?}"))?; self.out.push(Op::Var(v)); Ok(()) }
 }
+fn compute(ops: &[Op], var: impl Fn(usize) -> f64, s: &mut Vec<f64>) -> f64 { s.clear(); for o in ops { match *o { Op::Num(x) => s.push(x), Op::Var(i) => s.push(var(i)), Op::Neg => { let a = s.pop().unwrap(); s.push(-a) } Op::Fun(f) => { let a = s.pop().unwrap(); s.push(f(a)) } Op::Bin(c) => { let b = s.pop().unwrap(); let a = s.pop().unwrap(); s.push(match c { b'+' => a + b, b'-' => a - b, b'*' => a * b, b'/' => a / b, b'%' => a.rem_euclid(b), _ => a.powf(b) }) } } } s[0] }
+/// One formula alone, compiled once: `Formula::new("a * sin(x)", &["a", "x"])`, then `eval(&[2., 0.5], ..)` with the values in the same order.
+pub struct Formula(Vec<Op>);
+struct Nothing; impl Props for Nothing { fn find(&self, _: &str) -> Option<usize> { None } fn get(&self, _: usize) -> f64 { unreachable!() } fn set(&mut self, _: usize, _: f64) { unreachable!() } }
+impl Formula {
+    pub fn new(s: &str, names: &[&str]) -> Result<Formula, String> { let mut b = Binds::new(); b.vars.extend(names.iter().map(|n| Var { name: n.to_string(), v: 0., out: None })); let mut q = Parser { s: s.as_bytes(), i: 0, out: vec![], b: &mut b, p: &Nothing }; q.sum().map_err(|e| format!("{s:?}: {e}"))?; if q.peek() != 0 { return Err(format!("{s:?}: unexpected {:?}", &s[q.i..])); } Ok(Formula(q.out)) }
+    /// Does it need the name number `i`?
+    pub fn uses(&self, i: usize) -> bool { self.0.iter().any(|o| matches!(o, Op::Var(k) if *k == i)) }
+    /// `stack`: memory, kept by the caller to avoid allocation.
+    pub fn eval(&self, v: &[f64], stack: &mut Vec<f64>) -> f64 { compute(&self.0, |i| v[i], stack) }
+}
 impl Binds {
     pub fn new() -> Binds { Binds::default() }
     fn lookup(&mut self, n: &str, p: &impl Props) -> Option<usize> { self.vars.iter().position(|v| v.name == n).or_else(|| p.find(n).map(|k| { self.vars.push(Var { name: n.into(), v: p.get(k), out: Some(k) }); self.vars.len() - 1 })) }
@@ -52,6 +63,6 @@ impl Binds {
     pub fn run(&mut self, gui: &mut Gui, p: &mut impl Props) -> Result<bool, String> { let mut changed = false; for v in &mut self.vars { if let Some(k) = v.out { v.v = p.get(k); } }
         for (k, rule, text) in &self.rules { let old = self.vars[*k].v; let v = match rule {
                 Rule::Slider(id) => { let mut v = old; if !gui.is_changed(*id) { let i = gui.get(*id); if v < i.lo || v > i.hi { gui.edit_item(*id, |i| { i.lo = i.lo.min(v); i.hi = i.hi.max(v); }); } } gui.sync(*id, &mut v); v }
-                Rule::Formula(ops) => { let s = &mut self.stack; s.clear(); for o in ops { match *o { Op::Num(x) => s.push(x), Op::Var(i) => s.push(self.vars[i].v), Op::Neg => { let a = s.pop().unwrap(); s.push(-a) } Op::Fun(f) => { let a = s.pop().unwrap(); s.push(f(a)) } Op::Bin(c) => { let b = s.pop().unwrap(); let a = s.pop().unwrap(); s.push(match c { b'+' => a + b, b'-' => a - b, b'*' => a * b, b'/' => a / b, b'%' => a.rem_euclid(b), _ => a.powf(b) }) } } } let v = s[0]; if !v.is_finite() { return Err(format!("{text:?} gives {v}")); } v } };
+                Rule::Formula(ops) => { let v = compute(ops, |i| self.vars[i].v, &mut self.stack); if !v.is_finite() { return Err(format!("{text:?} gives {v}")); } v } };
             self.vars[*k].v = v; if let Some(i) = self.vars[*k].out { if v as f32 != old as f32 { p.set(i, v); changed = true; } } } Ok(changed) }
 }

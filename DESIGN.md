@@ -731,6 +731,16 @@ A Rust example is removed only when the script can do all that it does.
 - **Lua:** C code, and unknown in our projects. Rhai is used in SurfMol, `boc_script` and `sc_rhai`.
 - **Plain data (JSON, RON):** enough for simple scenes, but no loops or formulas to place 12 balls in a ring.
 
-### 13.6 Risk
+### 13.6 State
+
+Done: the engine (`player/src/world.rs`), the functions for scripts (`api.rs`) and the 13 scripts of the first row. They load in 2-110 ms, most of it compiling shaders. `air` (three jets of smooth sheets on a closed curve, four rockets released with the speed of their plane, an island, sea and sky) has no `frame` and takes 4.8 ms per picture on Intel, 2.0 on NVIDIA, 0.1 ms of the processor.
+
+**Checked** by `player/tests/demos.rs`: velocity, gravity, thrust, spin, part on a part, formula, path, repeat and release from a carrier agree with their formulas (`tests/engine.rhai`); an object moved by the engine looks like one built at that place (6 bytes of the picture differ); wrong scripts stop and name the line; every demo runs. The check found three errors on the way: a whole time step lost at each restart, the same at the release of a rocket, and a wrong direction near a heading of 180 degrees. By hand, with simulated mouse and keys: loading again, sliders, picking, dragging, flying; at rest about 1 % of one processor. `hello.rhai` gives the picture of `examples/hello.rs` exactly.
+
+**Less than the Rust examples:** `solids` without selecting among 100,000 points, `plot` without the diagram, `molecules` without dragging atoms and the table, `nurbs` without its moving sheet, `gui` without a table to edit. So these Rust examples stay.
+
+**For `flight`:** domes and clouds as objects of the engine, many copies (`Far`: trees), smoke, control by keys, `Steady`. Then the whole flight is a script.
+
+### 13.7 Risk
 
 The list of functions for scripts grows into a second library to maintain. Rule: a function enters only when a demo needs it.

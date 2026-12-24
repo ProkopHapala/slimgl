@@ -83,7 +83,7 @@ All except `bench` accept `--shot file.png --frames N --size WxH`: they run hidd
 
 ### Demos as scripts
 
-`player/` runs demos written in [Rhai](https://rhai.rs). Save the script and the running scene changes; the sliders keep their values. It is a separate crate, the library itself has no dependencies.
+`player/` runs demos written in [Rhai](https://rhai.rs). A script runs once and describes a world: objects, velocities, trajectories, formulas, sliders. The engine moves and draws it. Save the script and the running scene changes; the sliders keep their values. It is a separate crate, the library itself has no dependencies.
 
 ```
 cargo run --release --manifest-path player/Cargo.toml

@@ -33,7 +33,7 @@ pub mod field;
 pub mod map;
 pub mod files;
 
-pub use bind::{Binds, Props};
+pub use bind::{Binds, Formula, Props};
 pub use bvh::Bvh;
 pub use curve::Curve;
 pub use draw::{Batch, Draw2, DrawList};

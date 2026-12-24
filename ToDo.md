@@ -88,7 +88,8 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 - [ ] **The whole distance as a dome of pictures, renewed little by little** (implemented: `Dome`, `Camera::sun`, `Camera::sees`; `examples/panorama.rs`; check `domes`; DESIGN.md 5.10): three pictures per tile from a triangle of eyes. With a rich distance 4.8 ms instead of 30 on NVIDIA. Volumetric clouds: `Dome::soft`, check `mists`, `examples/flight.rs`, DESIGN.md 5.11
 - [ ] Flight: even out the frames (strips of different cost), drifting clouds
 - [ ] Materials for molecules and all shapes (implemented: `gl.material`, `Material`; check `materials`; `examples/molecules.rs`; DESIGN.md 5.14)
-- [ ] One player for all demos, scripts in Rhai: separate crate `player/`, DESIGN.md 13 (implemented: step 1, player with `hello` and `materials`; next: the other simple demos)
+- [ ] One player for all demos, scripts in Rhai: separate crate `player/`, DESIGN.md 13 (implemented: a script describes a world once, the engine moves it; 13 demos in `player/demos`, check `cargo test --release --manifest-path player/Cargo.toml`)
+- [ ] Player: what `flight` needs, so that it can be a script: domes, clouds, trees, smoke, keys, `Steady`; DESIGN.md 13.6
 - [ ] Darkening of cavities between atoms, from the depth picture
 - [ ] Smooth while moving (implemented: `Steady`; check `steady`; DESIGN.md 5.13), materials and rockets (`Patches::painted`; `examples/flight.rs`). Ideas: real scene in the mirror, shadow of the plane on itself, targets for the rockets
 - [ ] Ground coloured by formulas (implemented: `Field::painted`, `Field::reach`; check `relief`; `examples/flight.rs`; DESIGN.md 5.12). Times to be repeated on a quiet NVIDIA card
