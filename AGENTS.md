@@ -53,6 +53,6 @@ Read first: `DESIGN.md` sections 2 (decisions) and 4 (GUI caching), then `ToDo.m
 | `src/curve.rs` | `Curve`: splines to edit and to travel along |
 | `src/layers.rs` | `Layers`: transparency in the right order; `Edges`: smooth outlines; `Slabs`: hidden pixels of ray-traced things rejected early |
 | `src/far.rs` | `Far`: thousands of copies of a complicated thing, from pictures with depth |
-| `src/dome.rs` | `Dome`: everything far away in tiles of pictures with depth around the player, renewed a few strips per frame |
+| `src/dome.rs` | `Dome`: everything far away in tiles of pictures with depth around the player, renewed a few strips per frame; `Dome::soft` for clouds |
 | `src/files.rs` | file dialog made of ordinary widgets |
 | `src/font.bin` | made by `probes/fontgen/sdf.py` |

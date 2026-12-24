@@ -68,6 +68,7 @@ Run from this folder, for example `cargo run --release --example shapes`:
 | `cargo run --release --example nurbs` | B-spline and NURBS surfaces without a mesh: drag points, change weights, degrees and knots, compare with quadratic triangles, glass |
 | `cargo run --release --example forest` | 20,000 trees of 5040 parts each, from pictures with depth made once |
 | `cargo run --release --example panorama` | 300,000 trees, houses and mountains around a walking player: everything beyond 500 m from a dome of pictures, renewed little by little; computed sky |
+| `cargo run --release --example flight` | flight over an island with 400,000 trees, towns and volumetric clouds; far ground and far clouds come from two domes of pictures |
 | `cargo run --release --example editor` | groups with pivots, handles, sliders and formulas typed while it runs, an editable curve, glass, smooth outlines |
 | `cargo run --release --example map` | 16 million heights without triangles, flying over them |
 | `cargo run --release --example world` | islands scattered over 1000 x 1000 km at one height per metre, from above or tilted |

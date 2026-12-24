@@ -410,7 +410,7 @@ So 4 slabs are a good start, and scenes where little is hidden should be drawn d
 5. The ray of a pixel is followed texel by texel through the three pictures, as in `Far`, and those that are sure vote with their weights. Colours are never mixed without depth: at 5 degrees that would leave 27-69 % of the pixels wrong (5.4). Where all are hidden behind an edge, the background beside the edge is taken.
 6. The nearest depth of every block of 8 x 8 texels lets the ray leap over empty blocks: same picture, a quarter faster.
 7. A picture is drawn in 4 strips, `budget` strips per frame, into a spare place, and taken into use when it is finished. If a visible tile has none of its three pictures (start, jump, much too fast), it is drawn at once.
-8. No depth is written: draw sky, dome, then everything nearer than `near`.
+8. The true depth of what was found is written, so nearer things may be drawn before or after, and a cloud dome is hidden by mountains.
 
 `turn` = 4 degrees is how far things at the distance `near` shift along one side of a triangle; `step` = `turn * near`. 6 degrees saves a third of the renewals but was worse than one pixel aside after a jump.
 
@@ -448,7 +448,35 @@ Intel: x 1 19.6 directly, 9.5 at 5 m/s; x 4 35.3 and 9.9. If the forest is made 
 
 The parts are known. Not found in these: a lattice of eyes for each tile of a panorama, drawn on demand and little by little while walking, and mixed by depth per pixel. A short search is no proof.
 
-**Deferred:** clouds, for which this should pay most (no single depth: mean depth weighted by opacity, premultiplied colour).
+### 5.11 Clouds in the dome (`Dome::soft`) and the flight simulator
+
+Clouds are where the dome pays most: far, slow against the eye, and dear in every pixel. A picture of them holds premultiplied colour, opacity and the *mean* depth, weighted by opacity. They have no edges to vote about, so each ray takes four steps towards the mean depth in each picture, and the three colours are mixed by their barycentric weights alone. About a third of the resolution is enough.
+
+Check `mists` (60 puffs of fog, integrated exactly, winding way): mean error 0.12 of 255, direct drawing three pixels aside 0.39; an exchange of pictures changes a pixel by at most 1.
+
+`examples/flight.rs`: an island of 40 km with 400,000 trees, 30 towns and volumetric clouds. Each frame:
+1. ground dome from 6 km on, near ground, planes: into a picture with depth;
+2. air in front of them, sea and sky, computed from that depth;
+3. cloud dome from 3 km on;
+4. near cloud, marched every frame at half resolution, enlarged with regard to depth so that the plane keeps sharp edges.
+
+The near and the far cloud overlap softly (one fades out while the other fades in): optical depths add up, so no seam is seen.
+
+Median / 95 % in ms at 150 m/s, 1280x800:
+
+| | NVIDIA GTX 1650 | Intel |
+|---|---|---|
+| everything directly, at four places | 20-48 / 24-83 | 63-72 / 78 |
+| domes, at the same places | 5.0-8.6 / 11-18 | 22-24 / 30 |
+
+Error against direct drawing at these places: 0.5-1.7 % of the pixels over 30 of 255; direct drawing one pixel aside 2.2-4.1 %. Of the time with domes most is now what is still drawn every frame, above all the near cloud: at full resolution it cost 18 of 22 ms.
+
+**Found on the way.**
+- Clouds and ground are in different domes, so the cloud picture must know the ground: the march stops at a hill. The mean depth of several clouds in a row is too coarse to sort them against a mountain.
+- `turn` 6 degrees; at 9 the edges of the tiles showed near the horizon, where one mean depth stands for several clouds.
+- The `budget` must suffice (tiles * 2.1 * speed / step / 60 * 4 parts per frame), else corners are missing and tiles disagree.
+
+**Limits.** Single frames still take up to 2-3 times the median, when several strips near the horizon follow each other. The clouds stand still; drifting ones would only change the speed of the eye against them. No shadows of clouds on the ground. The plane stays below 2350 m, since the ground dome begins 32 degrees below the horizon.
 
 ## 6. Existing code to reuse
 

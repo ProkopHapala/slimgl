@@ -191,7 +191,7 @@ impl Array4 {
 }
 
 /// Offscreen image, optionally with depth.
-pub struct Target { gl: Rc<Gl>, fbo: u32, pub color: Tex, pub(crate) depth: Option<Tex>, pub w: i32, pub h: i32 }
+pub struct Target { gl: Rc<Gl>, fbo: u32, pub color: Tex, pub depth: Option<Tex>, pub w: i32, pub h: i32 }
 impl Target {
     pub fn new(gl: &Rc<Gl>, w: i32, h: i32, depth: bool) -> Target { Self::with(gl, Tex::new::<u8>(gl, w, h, RGBA8, None), depth) }
     /// Four floats per pixel, for simulations in fragment shaders: draw into one while reading the other, then `std::mem::swap`. Fill the start state with `color.update(..)`.

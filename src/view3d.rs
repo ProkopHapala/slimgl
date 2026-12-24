@@ -40,7 +40,7 @@ impl Camera {
     pub fn dist(&self) -> f32 { if self.persp { self.zoom / (self.fov * 0.5).tan() } else { self.reach() } }
     fn reach(&self) -> f32 { norm(sub(self.target, self.center)) + 2. * self.radius }
     pub fn eye(&self) -> V3 { madd(self.target, self.fwd(), -self.dist()) }
-    fn near_far(&self) -> (f32, f32) { let (d, r) = (self.dist(), self.reach()); if self.persp { ((d - r).max((d + r) * 1e-3), d + r) } else { (d - r, d + r) } }
+    pub(crate) fn near_far(&self) -> (f32, f32) { let (d, r) = (self.dist(), self.reach()); if self.persp { ((d - r).max((d + r) * 1e-3), d + r) } else { (d - r, d + r) } }
     /// World to clip space, OpenGL depth -1..1. (`numtypes::Mat4f::ortho` maps depth to 0..1 for Vulkan/wgpu: do not mix them.)
     pub fn view_proj(&self) -> M4 {
         let (r, u, f, e, (n, z)) = (self.right(), self.up(), self.fwd(), self.eye(), self.near_far()); let view = [r[0], u[0], -f[0], 0., r[1], u[1], -f[1], 0., r[2], u[2], -f[2], 0., -dot(r, e), -dot(u, e), dot(f, e), 1.];
