@@ -415,10 +415,10 @@ Known gaps: without `Edges`, triangle meshes, solids and flat stick ends have ha
 `cargo package` already succeeds: 19 files, 76 KB compressed, no dependencies. The name `slimgl` was free on 2026-12-24. **Publishing is permanent**: a version can be hidden ("yanked") but never deleted, so only the owner does it, deliberately.
 
 Before that:
-1. Decide the licence. `MIT` is a proposal copied from SurfMol's `Cargo.toml`; the reorganization notes suggested MIT + Apache-2.0.
-2. The font atlas is derived from DejaVu Sans Mono. Its licence is permissive but asks for its copyright notice to be included: add it to the package.
+1. Licence: MIT, decided by the user on 2026-12-24.
+2. The font atlas is derived from DejaVu Sans Mono. Its licence is permissive but asks for its copyright notice to be included: done, `LICENSE-font`.
 3. `examples/data/adenine-thymine.xyz` comes from `SurfMol/data`: confirm its origin or replace it.
-4. Put the repository on GitHub and fill in `repository` in `Cargo.toml`.
+4. Repository: https://github.com/ProkopHapala/slimgl
 5. Users need the SDL2 development package (`libsdl2-dev`); on Windows and macOS linking must be tried and described.
 
 Then: log in at crates.io with GitHub, create a token, `cargo login`, `cargo publish --dry-run`, `cargo publish`. Later changes that break the interface need 0.2.0, 0.3.0 and so on.

@@ -89,4 +89,6 @@ The interface uses plain arrays (`[f32; 3]`, `&[[f32; 4]]`). Your own `#[repr(C)
 - `tests/checks.rs`: checks with real numbers (`cargo test --release`)
 - `probes/`: throwaway programs behind the design measurements; `probes/opencl`: OpenCL writing into slimgl positions
 
-The font atlas is derived from DejaVu Sans Mono.
+## Licence
+
+MIT, see [LICENSE](LICENSE). The font atlas is derived from DejaVu Sans Mono, see [LICENSE-font](LICENSE-font).

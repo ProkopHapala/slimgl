@@ -1,5 +1,9 @@
 target/
 out/
-*.ppm
 debug/
 Cargo.lock
+*.ppm
+**/*.rs.bk
+*.pdb
+**/mutants.out*/
+rustc-ice-*.txt

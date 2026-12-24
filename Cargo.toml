@@ -8,8 +8,8 @@ license = "MIT"
 readme = "README.md"
 keywords = ["opengl", "gui", "visualization", "molecule", "sdl2"]
 categories = ["graphics", "gui", "science", "visualization"]
-include = ["src/**", "examples/**", "README.md", "LICENSE"]
-# repository = "..."   # TODO fill in before publishing
+include = ["src/**", "examples/**", "README.md", "LICENSE", "LICENSE-font"]
+repository = "https://github.com/ProkopHapala/slimgl"
 
 [dependencies]   # none, on purpose. See DESIGN.md section 2 before adding one.
 

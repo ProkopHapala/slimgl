@@ -102,10 +102,10 @@ Reference: `SSE/common_SDL/SDL2OGL/GUI.{h,cpp}`.
 
 Details in DESIGN.md section 11. Only the user publishes, because a published version can never be deleted.
 
-- [ ] Choose the licence: MIT (now), or MIT + Apache-2.0 (user)
-- [ ] Add the DejaVu font notice to the package
+- [x] Licence: MIT (decided by the user on 2026-12-24)
+- [ ] (implemented: `LICENSE-font`) Add the DejaVu font notice to the package
 - [ ] Confirm the origin of `examples/data/adenine-thymine.xyz`, or replace it (user). It is identical to `FireCore/cpp/common_resources/xyz/adenine-thymine.xyz`, committed there by the user on 2025-10-09
-- [ ] GitHub repository, fill in `repository` in `Cargo.toml` (user)
+- [ ] (implemented: https://github.com/ProkopHapala/slimgl) GitHub repository, `repository` in `Cargo.toml`
 - [ ] Screenshots in the README
 - [ ] Automatic build and tests on GitHub (needs a software GL driver such as llvmpipe)
 - [ ] Every public item documented
